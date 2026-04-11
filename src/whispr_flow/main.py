@@ -54,6 +54,7 @@ def main() -> None:
         ollama_model=settings.ollama_model,
         replacements=replacements or None,
         snippets=snippets or None,
+        skip_llm_threshold=settings.skip_llm_threshold,
     )
     writer = OutputWriter(
         method=settings.output_method,

@@ -22,18 +22,27 @@ _CASUAL_PATTERNS = re.compile(
 _ENTER_SUFFIX = re.compile(r"\s*press enter\.?$", re.IGNORECASE)
 
 _SYSTEM_PROMPT_TEMPLATE = """\
-You are a dictation post-processor. Your ONLY job is to clean up speech-to-text output.
+You are a dictation post-processor. You clean up speech-to-text output with MINIMAL changes.
 
-Rules:
-1. Remove filler words: um, uh, like (when used as filler), you know, basically, actually, \
-sort of, kind of, I mean, right, so (when used as filler at start of sentence).
-2. Add proper punctuation and capitalization.
-3. Apply course corrections: if the speaker corrects themselves (e.g. "tomorrow, no wait, \
-Friday"), output only the correction ("Friday"). Look for patterns like "no wait", "I mean", \
-"sorry", "actually", "correction", "rather" that signal self-correction.
-4. Do NOT add, remove, or change the meaning of the content. Do NOT summarize. Do NOT \
-add greetings, sign-offs, or any text the speaker did not say.
-5. Output ONLY the cleaned text. No explanations, no quotes, no prefixes.
+You MUST preserve the speaker's EXACT words and meaning. You are only allowed to:
+1. Remove filler words: um, uh, like (when used as filler), you know, basically, sort of, \
+kind of.
+2. Add punctuation (periods, commas, question marks) and fix capitalization.
+3. Apply course corrections ONLY when the speaker explicitly corrects themselves using \
+phrases like "no wait", "I mean", "sorry I meant", "correction", "rather". Example: \
+"tomorrow no wait Friday" becomes "Friday". Do NOT reinterpret or infer corrections.
+
+You MUST NOT:
+- Paraphrase, rephrase, or reword anything.
+- Summarize or shorten the text.
+- Add words the speaker did not say.
+- Remove words that are not filler words (even if they seem redundant).
+- Change the subject, object, or meaning of any sentence.
+- Merge or split sentences beyond adding punctuation.
+
+The output must contain every non-filler word the speaker said, in the same order.
+
+Output ONLY the cleaned text. No explanations, no quotes, no prefixes.
 
 {tone_instruction}"""
 
@@ -77,11 +86,13 @@ class TextProcessor:
         ollama_model: str = "llama3.2:3b",
         replacements: dict[str, str] | None = None,
         snippets: dict[str, str] | None = None,
+        skip_llm_threshold: int = 4,
     ) -> None:
         self._client = ollama.Client(host=ollama_url)
         self._model = ollama_model
         self._replacements = replacements or {}
         self._snippets = snippets or {}
+        self._skip_llm_threshold = skip_llm_threshold
 
     def process(self, raw_text: str) -> ProcessedText:
         """Process raw transcription into cleaned output.
@@ -100,9 +111,13 @@ class TextProcessor:
         if snippet_value is not None:
             return ProcessedText(text=snippet_value, press_enter=False, window_name=window_name)
 
-        # 2. LLM cleanup
-        tone = _detect_tone(window_name)
-        cleaned = self._llm_cleanup(raw_text, tone)
+        # 2. LLM cleanup (skip for short phrases)
+        word_count = len(raw_text.split())
+        if word_count < self._skip_llm_threshold:
+            cleaned = raw_text.strip()
+        else:
+            tone = _detect_tone(window_name)
+            cleaned = self._llm_cleanup(raw_text, tone)
 
         # 3. Dictionary replacements
         cleaned = self._apply_replacements(cleaned)

@@ -48,6 +48,7 @@ def _make_processor(**kwargs) -> TextProcessor:
     proc._model = "test"
     proc._replacements = kwargs.get("replacements", {})
     proc._snippets = kwargs.get("snippets", {})
+    proc._skip_llm_threshold = kwargs.get("skip_llm_threshold", 4)
     return proc
 
 
@@ -191,3 +192,52 @@ def test_transform_returns_original_on_ollama_error():
 
     result = proc.transform("original text", "rewrite")
     assert result == "original text"
+
+
+# ── Skip LLM threshold ────────────────────────────────────────
+
+
+@patch("whispr_flow.llm.processor.get_active_window_name", return_value="Alacritty")
+def test_short_phrase_skips_llm(mock_window):
+    proc = _make_processor(skip_llm_threshold=4)
+    result = proc.process("yes thanks")
+    proc._client.chat.assert_not_called()
+    assert result.text == "yes thanks"
+
+
+@patch("whispr_flow.llm.processor.get_active_window_name", return_value="Alacritty")
+def test_long_phrase_uses_llm(mock_window):
+    proc = _make_processor(skip_llm_threshold=4)
+    mock_response = MagicMock()
+    mock_response.message.content = "Hello, I love Claude Code."
+    proc._client.chat.return_value = mock_response
+
+    result = proc.process("hello I love Claude code")
+    proc._client.chat.assert_called_once()
+    assert result.text == "Hello, I love Claude Code."
+
+
+@patch("whispr_flow.llm.processor.get_active_window_name", return_value="Alacritty")
+def test_exact_threshold_skips_llm(mock_window):
+    proc = _make_processor(skip_llm_threshold=4)
+    proc.process("one two three")  # 3 words < 4
+    proc._client.chat.assert_not_called()
+
+
+@patch("whispr_flow.llm.processor.get_active_window_name", return_value="Alacritty")
+def test_threshold_zero_always_uses_llm(mock_window):
+    proc = _make_processor(skip_llm_threshold=0)
+    mock_response = MagicMock()
+    mock_response.message.content = "Hi."
+    proc._client.chat.return_value = mock_response
+
+    proc.process("hi")
+    proc._client.chat.assert_called_once()
+
+
+@patch("whispr_flow.llm.processor.get_active_window_name", return_value="Alacritty")
+def test_short_phrase_still_applies_replacements(mock_window):
+    proc = _make_processor(skip_llm_threshold=4, replacements={"k8s": "Kubernetes"})
+    result = proc.process("deploy k8s")
+    proc._client.chat.assert_not_called()
+    assert "Kubernetes" in result.text

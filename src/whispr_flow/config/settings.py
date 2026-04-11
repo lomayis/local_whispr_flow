@@ -18,6 +18,7 @@ class Settings:
     # Ollama
     ollama_url: str = "http://localhost:11434"
     ollama_model: str = "llama3.2:3b"
+    skip_llm_threshold: int = 4
 
     # Audio
     sample_rate: int = 16000
@@ -60,6 +61,7 @@ def load_settings() -> Settings:
         language=_env("WHISPR_LANGUAGE", "auto"),
         ollama_url=_env("OLLAMA_URL", "http://localhost:11434"),
         ollama_model=_env("OLLAMA_MODEL", "llama3.2:3b"),
+        skip_llm_threshold=int(_env("WHISPR_SKIP_LLM_THRESHOLD", "4")),
         sample_rate=int(_env("AUDIO_SAMPLE_RATE", "16000")),
         device_index=int(device_index_raw) if device_index_raw else None,
         silence_threshold=float(_env("AUDIO_SILENCE_THRESHOLD", "0.03")),
