@@ -48,6 +48,18 @@ Match how people write in chat apps — concise, relaxed."""
 _NEUTRAL_TONE = """\
 Tone: neutral. Use standard grammar and punctuation. Neither overly formal nor too casual."""
 
+_COMMAND_SYSTEM_PROMPT = """\
+You are a text transformation assistant. The user has highlighted some text and given a \
+spoken instruction for how to change it.
+
+Rules:
+1. Apply the instruction to the provided text.
+2. Output ONLY the transformed text. No explanations, no quotes, no prefixes like \
+"Here is the result:".
+3. Preserve the original formatting (line breaks, indentation) unless the instruction \
+specifically asks to change it.
+4. If the instruction is unclear, make your best interpretation and apply it."""
+
 
 @dataclass(frozen=True)
 class ProcessedText:
@@ -102,6 +114,28 @@ class TextProcessor:
             press_enter = True
 
         return ProcessedText(text=cleaned, press_enter=press_enter, window_name=window_name)
+
+    def transform(self, selected_text: str, instruction: str) -> str:
+        """Transform highlighted text according to a spoken instruction.
+
+        Used by command mode. Sends the selected text and instruction to Ollama
+        with a transformation-specific system prompt.
+
+        Returns the transformed text, or the original on failure.
+        """
+        user_message = f"Text to transform:\n{selected_text}\n\nInstruction: {instruction}"
+        try:
+            response = self._client.chat(
+                model=self._model,
+                messages=[
+                    {"role": "system", "content": _COMMAND_SYSTEM_PROMPT},
+                    {"role": "user", "content": user_message},
+                ],
+            )
+            result = response.message.content.strip()
+            return result if result else selected_text
+        except ollama.ResponseError:
+            return selected_text
 
     def _match_snippet(self, raw_text: str) -> str | None:
         """Check if raw text matches a snippet trigger (case-insensitive)."""

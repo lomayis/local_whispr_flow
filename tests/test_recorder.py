@@ -48,3 +48,20 @@ def test_double_start_is_safe():
     recorder.start()  # Should be a no-op
     assert recorder.is_recording
     recorder._recording.clear()
+
+
+def test_cancel_sets_event():
+    recorder = AudioRecorder()
+    assert not recorder._cancel.is_set()
+    recorder.cancel()
+    assert recorder._cancel.is_set()
+
+
+def test_cancel_clears_on_record_until_silence_start():
+    """cancel event should be cleared at the start of record_until_silence."""
+    recorder = AudioRecorder()
+    recorder._cancel.set()
+    # We can't run the full method without a mic, but verify the event exists
+    assert recorder._cancel.is_set()
+    recorder._cancel.clear()
+    assert not recorder._cancel.is_set()

@@ -1,4 +1,4 @@
-"""Active window detection via xdotool."""
+"""Active window detection and X11 selection utilities."""
 
 import subprocess
 
@@ -21,3 +21,23 @@ def get_active_window_name() -> str:
     except (FileNotFoundError, subprocess.TimeoutExpired, OSError):
         pass
     return "unknown"
+
+
+def get_selected_text() -> str:
+    """Return the currently highlighted/selected text via X11 primary selection.
+
+    Uses xclip to read the PRIMARY selection (text highlighted with mouse or
+    keyboard selection, not Ctrl+C clipboard). Returns empty string on failure.
+    """
+    try:
+        result = subprocess.run(
+            ["xclip", "-selection", "primary", "-o"],
+            capture_output=True,
+            text=True,
+            timeout=2,
+        )
+        if result.returncode == 0:
+            return result.stdout
+    except (FileNotFoundError, subprocess.TimeoutExpired, OSError):
+        pass
+    return ""

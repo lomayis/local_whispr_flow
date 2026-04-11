@@ -151,3 +151,43 @@ def test_process_captures_window_name(mock_window):
 
     result = proc.process("hey what's up")
     assert result.window_name == "Discord"
+
+
+# ── Transform (command mode) ──────────────────────────────────
+
+
+def test_transform_calls_ollama():
+    proc = _make_processor()
+    mock_response = MagicMock()
+    mock_response.message.content = "Concise version."
+    proc._client.chat.return_value = mock_response
+
+    result = proc.transform("This is a long verbose sentence.", "make this concise")
+    assert result == "Concise version."
+    proc._client.chat.assert_called_once()
+
+    # Verify the user message contains both text and instruction
+    call_args = proc._client.chat.call_args
+    user_msg = call_args[1]["messages"][1]["content"]
+    assert "This is a long verbose sentence." in user_msg
+    assert "make this concise" in user_msg
+
+
+def test_transform_returns_original_on_empty_response():
+    proc = _make_processor()
+    mock_response = MagicMock()
+    mock_response.message.content = ""
+    proc._client.chat.return_value = mock_response
+
+    result = proc.transform("original text", "rewrite")
+    assert result == "original text"
+
+
+def test_transform_returns_original_on_ollama_error():
+    import ollama as ollama_mod
+
+    proc = _make_processor()
+    proc._client.chat.side_effect = ollama_mod.ResponseError("model not found")
+
+    result = proc.transform("original text", "rewrite")
+    assert result == "original text"

@@ -12,7 +12,7 @@ class AudioRecorder:
     Supports two modes:
     - Manual: call start() to begin, stop() to end. Returns the recorded buffer.
     - Continuous: call record_until_silence() which listens until silence is detected,
-      then returns the buffer.
+      then returns the buffer. Can be cancelled via cancel().
     """
 
     def __init__(
@@ -30,11 +30,16 @@ class AudioRecorder:
         self._chunks: list[np.ndarray] = []
         self._stream: sd.InputStream | None = None
         self._recording = threading.Event()
+        self._cancel = threading.Event()
         self._lock = threading.Lock()
 
     @property
     def is_recording(self) -> bool:
         return self._recording.is_set()
+
+    def cancel(self) -> None:
+        """Cancel an ongoing record_until_silence call."""
+        self._cancel.set()
 
     # ── Manual mode ────────────────────────────────────────────
 
@@ -69,12 +74,14 @@ class AudioRecorder:
     # ── Continuous mode (hands-free) ───────────────────────────
 
     def record_until_silence(self) -> np.ndarray | None:
-        """Record until silence is detected. Blocks the calling thread.
+        """Record until silence is detected or cancel() is called.
 
-        Returns the audio buffer once silence_duration seconds of silence
-        have passed, or None if no speech was captured.
+        Blocks the calling thread. Returns the audio buffer once
+        silence_duration seconds of silence have passed, or None if
+        cancelled or no speech was captured.
         """
         self._chunks = []
+        self._cancel.clear()
         silence_samples = int(self._silence_duration * self._sample_rate)
         silent_count = 0
         has_speech = False
@@ -106,14 +113,15 @@ class AudioRecorder:
         self._recording.set()
         stream.start()
         try:
-            done.wait()
+            while not done.is_set() and not self._cancel.is_set():
+                done.wait(timeout=0.1)
         finally:
             self._recording.clear()
             stream.stop()
             stream.close()
 
-        if not has_speech:
-            self._chunks = []
+        if self._cancel.is_set() or not has_speech:
+            self._chunks.clear()
             return None
         return self._consume_chunks()
 

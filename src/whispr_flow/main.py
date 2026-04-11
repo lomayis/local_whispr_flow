@@ -1,6 +1,7 @@
 """Application entry point."""
 
 import signal
+import subprocess
 import sys
 import threading
 
@@ -15,6 +16,7 @@ from whispr_flow.config.dictionary import (
 from whispr_flow.config.settings import load_settings
 from whispr_flow.hotkeys.manager import HotkeyManager
 from whispr_flow.llm.processor import TextProcessor
+from whispr_flow.output.window import get_selected_text
 from whispr_flow.output.writer import OutputWriter
 from whispr_flow.transcription.whisper import Transcriber
 
@@ -57,58 +59,168 @@ def main() -> None:
         typing_delay_ms=settings.output_typing_delay,
     )
 
-    def _process_audio(audio: np.ndarray) -> None:
+    # ── Hands-free state ───────────────────────────────────────
+    hands_free_active = threading.Event()
+    hands_free_thread: threading.Thread | None = None
+
+    def _status(msg: str) -> None:
+        print(f"  {msg}", flush=True)
+
+    # ── Pipeline helpers ───────────────────────────────────────
+
+    def _process_and_output(audio: np.ndarray) -> None:
+        """Transcribe, process, and type audio into the active window."""
         result = transcriber.transcribe(audio)
         if not result:
-            print("\n(no speech detected)")
-            print("Ready — press Ctrl+Alt+Space to record", flush=True)
+            _status("(no speech detected)")
             return
 
-        print(f"  raw: [{result.language}] {result.text}")
+        _status(f"raw: [{result.language}] {result.text}")
 
         processed = processor.process(result.text)
-        print(f"  out: {processed.text}")
+        _status(f"out: {processed.text}")
         if processed.press_enter:
-            print("  [enter]")
-        print(f"  window: {processed.window_name}")
+            _status("[enter]")
+        _status(f"window: {processed.window_name}")
 
-        # Type into active window
         writer.type_text(processed.text, press_enter=processed.press_enter)
 
-        # Audio array goes out of scope here — memory freed
-        print("Ready — press Ctrl+Alt+Space to record", flush=True)
+    # ── Push-to-talk ───────────────────────────────────────────
 
     def _on_push_to_talk() -> None:
+        if hands_free_active.is_set():
+            return  # Ignore single-press while hands-free is active
+
         if recorder.is_recording:
             audio = recorder.stop()
             if audio is not None:
-                print("Processing...")
-                threading.Thread(target=_process_audio, args=(audio,), daemon=True).start()
+                _status("Processing...")
+                threading.Thread(target=_ptt_pipeline, args=(audio,), daemon=True).start()
             else:
-                print("(no audio captured)")
-                print("Ready — press Ctrl+Alt+Space to record", flush=True)
+                _status("(no audio captured)")
+                print("Ready — Ctrl+Alt+Space to record", flush=True)
         else:
-            print("\nRecording... (press again to stop)", flush=True)
+            print("\n Recording...", flush=True)
             recorder.start()
+
+    def _ptt_pipeline(audio: np.ndarray) -> None:
+        _process_and_output(audio)
+        print("Ready — Ctrl+Alt+Space to record", flush=True)
+
+    # ── Hands-free mode ────────────────────────────────────────
+
+    def _on_toggle_hands_free() -> None:
+        nonlocal hands_free_thread
+        if hands_free_active.is_set():
+            # Deactivate
+            print("\n Hands-free OFF", flush=True)
+            hands_free_active.clear()
+            # Stop any in-progress recording
+            if recorder.is_recording:
+                recorder.cancel()
+            print("Ready — Ctrl+Alt+Space to record", flush=True)
+        else:
+            # Activate — stop any PTT recording first
+            if recorder.is_recording:
+                recorder.stop()
+            print("\n Hands-free ON — speak naturally, silence stops each segment", flush=True)
+            hands_free_active.set()
+            hands_free_thread = threading.Thread(target=_hands_free_loop, daemon=True)
+            hands_free_thread.start()
+
+    def _hands_free_loop() -> None:
+        while hands_free_active.is_set():
+            _status("Listening...")
+            audio = recorder.record_until_silence()
+            if audio is not None and hands_free_active.is_set():
+                _status("Processing...")
+                _process_and_output(audio)
+            # Loop continues — next segment
+
+        _status("Hands-free loop ended.")
+
+    # ── Command mode ───────────────────────────────────────────
+
+    command_active = threading.Event()
+    command_selected_text: list[str] = []  # single-element list as mutable container
+
+    def _on_command_mode() -> None:
+        if command_active.is_set():
+            # Stop recording instruction
+            audio = recorder.stop()
+            command_active.clear()
+            if audio is not None:
+                threading.Thread(target=_command_pipeline, args=(audio,), daemon=True).start()
+            else:
+                _status("(no audio captured)")
+                print("Ready — Ctrl+Alt+Space to record", flush=True)
+        else:
+            # Grab selected text, then start recording instruction
+            selected = get_selected_text()
+            if not selected.strip():
+                _status("No text selected — falling back to normal dictation")
+                print("\n Recording...", flush=True)
+                recorder.start()
+                # This will be picked up by PTT stop on next press
+                return
+
+            _status(f"Selected: {selected[:80]}{'...' if len(selected) > 80 else ''}")
+            print(" Speak your instruction... (press Ctrl+Alt+C again to stop)", flush=True)
+            command_selected_text.clear()
+            command_selected_text.append(selected)
+            command_active.set()
+            recorder.start()
+
+    def _command_pipeline(audio: np.ndarray) -> None:
+        selected = command_selected_text[0] if command_selected_text else ""
+        command_selected_text.clear()
+        result = transcriber.transcribe(audio)
+        if not result:
+            _status("(no instruction detected)")
+            print("Ready — Ctrl+Alt+Space to record", flush=True)
+            return
+
+        _status(f"instruction: {result.text}")
+        _status("Transforming...")
+
+        transformed = processor.transform(selected, result.text)
+        _status(f"result: {transformed}")
+
+        # Replace highlighted text: type over the selection
+        _select_all_highlighted()
+        writer.type_text(transformed)
+
+        print("Ready — Ctrl+Alt+Space to record", flush=True)
+
+    # ── Paste last ─────────────────────────────────────────────
 
     def _on_paste_last() -> None:
         if writer.last_output:
-            print(f"Pasting last: {writer.last_output}")
+            _status(f"Pasting last: {writer.last_output[:60]}")
             threading.Thread(target=writer.paste_last, daemon=True).start()
         else:
-            print("(no previous output to paste)")
+            _status("(no previous output to paste)")
 
-    # Set up hotkeys
-    hotkey_mgr = HotkeyManager()
-    hotkey_mgr.register(settings.hotkey_push_to_talk, _on_push_to_talk)
-    hotkey_mgr.register(settings.hotkey_paste_last, _on_paste_last)
+    # ── Set up hotkeys ─────────────────────────────────────────
+
+    hotkey_mgr = HotkeyManager(double_tap_interval=settings.hotkey_double_tap_interval)
+    hotkey_mgr.register(
+        settings.hotkey_push_to_talk,
+        callback=_on_push_to_talk,
+        on_double_tap=_on_toggle_hands_free,
+    )
+    hotkey_mgr.register(settings.hotkey_command_mode, callback=_on_command_mode)
+    hotkey_mgr.register(settings.hotkey_paste_last, callback=_on_paste_last)
     hotkey_mgr.start()
 
     print(f"\nWhispr Flow — model: {settings.model_size}, device: {settings.device}")
     print(f"Output method: {settings.output_method}")
-    print("Ready — press Ctrl+Alt+Space to record")
-    print("Press Ctrl+Alt+V to paste last transcript")
-    print("Press Ctrl+C to exit\n", flush=True)
+    print("Hotkeys:")
+    print("  Ctrl+Alt+Space       — push-to-talk (press to start/stop)")
+    print("  Ctrl+Alt+Space (2x)  — toggle hands-free mode")
+    print("  Ctrl+Alt+C           — command mode (select text first)")
+    print("  Ctrl+Alt+V           — paste last transcript")
+    print("Ready — press Ctrl+C to exit\n", flush=True)
 
     # Block until signal
     shutdown = threading.Event()
@@ -118,10 +230,30 @@ def main() -> None:
 
     # Cleanup
     hotkey_mgr.stop()
+    hands_free_active.clear()
     if recorder.is_recording:
+        recorder.cancel()
         recorder.stop()
     print("\nShutting down.")
     sys.exit(0)
+
+
+def _select_all_highlighted() -> None:
+    """Re-select the highlighted text so typing replaces it.
+
+    After grabbing the selection, focus may have shifted. We type over by
+    doing nothing extra — the selection should still be active in most apps.
+    If needed, this could send Ctrl+Shift+Left/Right to re-select, but in
+    practice the primary selection stays highlighted.
+    """
+    # In most X11 apps, the primary selection stays highlighted.
+    # Just ensure we don't accidentally deselect by sending a no-op.
+    subprocess.run(
+        ["xdotool", "key", "--clearmodifiers", "--delay", "0", ""],
+        check=False,
+        capture_output=True,
+        timeout=2,
+    )
 
 
 if __name__ == "__main__":
