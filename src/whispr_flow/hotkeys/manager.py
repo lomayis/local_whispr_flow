@@ -20,6 +20,17 @@ _MODIFIER_NORMALIZE: dict[keyboard.Key, keyboard.Key] = {
 }
 
 # Map string names to pynput Key objects
+# Keys that should NOT be normalized (used for hold-to-talk on specific side)
+_RAW_KEY_NAMES: dict[str, keyboard.Key] = {
+    "alt_r": keyboard.Key.alt_r,
+    "alt_l": keyboard.Key.alt_l,
+    "ctrl_r": keyboard.Key.ctrl_r,
+    "ctrl_l": keyboard.Key.ctrl_l,
+    "shift_r": keyboard.Key.shift_r,
+    "shift_l": keyboard.Key.shift_l,
+}
+
+# Map string names to pynput Key objects
 _KEY_NAMES: dict[str, keyboard.Key | keyboard.KeyCode] = {
     "ctrl": keyboard.Key.ctrl,
     "alt": keyboard.Key.alt,
@@ -117,12 +128,48 @@ class _HotkeyBinding:
         self.on_press()
 
 
+class _HoldBinding:
+    """A hold-to-talk binding: fires on_press when key is pressed, on_release when released."""
+
+    def __init__(
+        self,
+        key: keyboard.Key | keyboard.KeyCode,
+        on_press: Callable,
+        on_release: Callable,
+    ) -> None:
+        self.key = key
+        self.on_press = on_press
+        self.on_release = on_release
+        self._held = False
+
+    def handle_press(self, key: keyboard.Key | keyboard.KeyCode) -> None:
+        if key == self.key and not self._held:
+            self._held = True
+            self.on_press()
+
+    def handle_release(self, key: keyboard.Key | keyboard.KeyCode) -> None:
+        if key == self.key and self._held:
+            self._held = False
+            self.on_release()
+
+
+def parse_raw_key(key_str: str) -> keyboard.Key | keyboard.KeyCode:
+    """Parse a key name like 'alt_r' into a pynput Key without normalization."""
+    name = key_str.strip().strip("<>").lower()
+    if name in _RAW_KEY_NAMES:
+        return _RAW_KEY_NAMES[name]
+    if name in _KEY_NAMES:
+        return _KEY_NAMES[name]
+    return keyboard.KeyCode.from_char(name)
+
+
 class HotkeyManager:
     """Manages global hotkeys using pynput Listener with double-tap detection."""
 
     def __init__(self, double_tap_interval: float = 0.3) -> None:
         self._double_tap_interval = double_tap_interval
         self._bindings: list[_HotkeyBinding] = []
+        self._hold_bindings: list[_HoldBinding] = []
         self._pressed_keys: set = set()
         self._listener: keyboard.Listener | None = None
         self._triggered: set[frozenset] = set()
@@ -143,9 +190,22 @@ class HotkeyManager:
         )
         self._bindings.append(binding)
 
+    def register_hold(
+        self,
+        key_str: str,
+        on_press: Callable,
+        on_release: Callable,
+    ) -> None:
+        """Register a hold-to-talk key. Fires on_press when held, on_release when released.
+
+        Uses the raw (un-normalized) key so e.g. 'alt_r' only matches Right Alt.
+        """
+        key = parse_raw_key(key_str)
+        self._hold_bindings.append(_HoldBinding(key, on_press, on_release))
+
     def start(self) -> None:
         """Start listening for hotkeys in a daemon thread."""
-        if not self._bindings:
+        if not self._bindings and not self._hold_bindings:
             return
         self._listener = keyboard.Listener(
             on_press=self._on_press,
@@ -163,6 +223,12 @@ class HotkeyManager:
     def _on_press(self, key: keyboard.Key | keyboard.KeyCode | None) -> None:
         if key is None:
             return
+
+        # Hold bindings use raw (un-normalized) key
+        for hold in self._hold_bindings:
+            hold.handle_press(key)
+
+        # Combo bindings use normalized key
         normalized = _normalize_key(key)
         self._pressed_keys.add(normalized)
 
@@ -174,6 +240,12 @@ class HotkeyManager:
     def _on_release(self, key: keyboard.Key | keyboard.KeyCode | None) -> None:
         if key is None:
             return
+
+        # Hold bindings use raw (un-normalized) key
+        for hold in self._hold_bindings:
+            hold.handle_release(key)
+
+        # Combo bindings use normalized key
         normalized = _normalize_key(key)
         self._pressed_keys.discard(normalized)
 

@@ -101,7 +101,7 @@ def main() -> None:
 
         writer.type_text(processed.text, press_enter=processed.press_enter)
 
-    # ── Push-to-talk ───────────────────────────────────────────
+    # ── Push-to-talk (toggle) ─────────────────────────────────
 
     def _on_push_to_talk() -> None:
         if hands_free_active.is_set():
@@ -125,6 +125,31 @@ def main() -> None:
         _process_and_output(audio)
         tray.set_state(TrayState.IDLE)
         print("Ready — Ctrl+Alt+Space to record", flush=True)
+
+    # ── Hold-to-talk ──────────────────────────────────────────
+
+    hold_recording = threading.Event()
+
+    def _on_hold_press() -> None:
+        if hands_free_active.is_set() or recorder.is_recording:
+            return
+        hold_recording.set()
+        print("\n Hold recording...", flush=True)
+        tray.set_state(TrayState.RECORDING)
+        recorder.start()
+
+    def _on_hold_release() -> None:
+        if not hold_recording.is_set():
+            return
+        hold_recording.clear()
+        audio = recorder.stop()
+        if audio is not None:
+            _status("Processing...")
+            threading.Thread(target=_ptt_pipeline, args=(audio,), daemon=True).start()
+        else:
+            _status("(no audio captured)")
+            tray.set_state(TrayState.IDLE)
+            print("Ready", flush=True)
 
     # ── Hands-free mode ────────────────────────────────────────
 
@@ -236,6 +261,11 @@ def main() -> None:
     )
     hotkey_mgr.register(settings.hotkey_command_mode, callback=_on_command_mode)
     hotkey_mgr.register(settings.hotkey_paste_last, callback=_on_paste_last)
+    hotkey_mgr.register_hold(
+        settings.hotkey_hold_to_talk,
+        on_press=_on_hold_press,
+        on_release=_on_hold_release,
+    )
     hotkey_mgr.start()
 
     # ── Start tray ─────────────────────────────────────────────
@@ -244,6 +274,7 @@ def main() -> None:
     print(f"\nWhispr Flow — model: {settings.model_size}, device: {settings.device}")
     print(f"Output method: {settings.output_method}")
     print("Hotkeys:")
+    print("  Right Alt (hold)     — hold-to-talk (release to transcribe)")
     print("  Ctrl+Alt+Space       — push-to-talk (press to start/stop)")
     print("  Ctrl+Alt+Space (2x)  — toggle hands-free mode")
     print("  Ctrl+Alt+C           — command mode (select text first)")

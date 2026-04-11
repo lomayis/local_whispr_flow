@@ -7,9 +7,11 @@ from pynput import keyboard
 
 from whispr_flow.hotkeys.manager import (
     HotkeyManager,
+    _HoldBinding,
     _HotkeyBinding,
     _normalize_key,
     parse_hotkey,
+    parse_raw_key,
 )
 
 # ── parse_hotkey ───────────────────────────────────────────────
@@ -189,3 +191,110 @@ def test_none_key_ignored():
     mgr.register("<ctrl>+a", lambda: None)
     mgr._on_press(None)  # Should not crash
     mgr._on_release(None)
+
+
+# ── parse_raw_key ──────────────────────────────────────────────
+
+
+def test_parse_raw_key_alt_r():
+    assert parse_raw_key("alt_r") == keyboard.Key.alt_r
+
+
+def test_parse_raw_key_alt_l():
+    assert parse_raw_key("alt_l") == keyboard.Key.alt_l
+
+
+def test_parse_raw_key_regular():
+    assert parse_raw_key("space") == keyboard.Key.space
+
+
+# ── _HoldBinding ──────────────────────────────────────────────
+
+
+def test_hold_binding_press_and_release():
+    on_press = MagicMock()
+    on_release = MagicMock()
+    hold = _HoldBinding(keyboard.Key.alt_r, on_press, on_release)
+
+    hold.handle_press(keyboard.Key.alt_r)
+    on_press.assert_called_once()
+
+    hold.handle_release(keyboard.Key.alt_r)
+    on_release.assert_called_once()
+
+
+def test_hold_binding_ignores_wrong_key():
+    on_press = MagicMock()
+    on_release = MagicMock()
+    hold = _HoldBinding(keyboard.Key.alt_r, on_press, on_release)
+
+    hold.handle_press(keyboard.Key.alt_l)
+    on_press.assert_not_called()
+
+    hold.handle_release(keyboard.Key.alt_l)
+    on_release.assert_not_called()
+
+
+def test_hold_binding_no_repeat():
+    on_press = MagicMock()
+    on_release = MagicMock()
+    hold = _HoldBinding(keyboard.Key.alt_r, on_press, on_release)
+
+    hold.handle_press(keyboard.Key.alt_r)
+    hold.handle_press(keyboard.Key.alt_r)  # Key repeat
+    on_press.assert_called_once()
+
+
+def test_hold_binding_release_without_press():
+    on_press = MagicMock()
+    on_release = MagicMock()
+    hold = _HoldBinding(keyboard.Key.alt_r, on_press, on_release)
+
+    hold.handle_release(keyboard.Key.alt_r)
+    on_release.assert_not_called()
+
+
+# ── HotkeyManager hold registration ───────────────────────────
+
+
+def test_register_hold_and_fire():
+    on_press = MagicMock()
+    on_release = MagicMock()
+    mgr = HotkeyManager()
+    mgr.register_hold("alt_r", on_press, on_release)
+
+    mgr._on_press(keyboard.Key.alt_r)
+    on_press.assert_called_once()
+
+    mgr._on_release(keyboard.Key.alt_r)
+    on_release.assert_called_once()
+
+
+def test_hold_does_not_interfere_with_combos():
+    combo_cb = MagicMock()
+    hold_press = MagicMock()
+    hold_release = MagicMock()
+    mgr = HotkeyManager()
+    mgr.register("<ctrl>+a", combo_cb)
+    mgr.register_hold("alt_r", hold_press, hold_release)
+
+    # Hold alt_r
+    mgr._on_press(keyboard.Key.alt_r)
+    hold_press.assert_called_once()
+    combo_cb.assert_not_called()
+
+    mgr._on_release(keyboard.Key.alt_r)
+    hold_release.assert_called_once()
+
+    # Now press combo
+    mgr._on_press(keyboard.Key.ctrl_l)
+    mgr._on_press(keyboard.KeyCode.from_char("a"))
+    combo_cb.assert_called_once()
+
+
+def test_start_with_only_hold_bindings():
+    mgr = HotkeyManager()
+    mgr.register_hold("alt_r", lambda: None, lambda: None)
+    mgr.start()
+    assert mgr._listener is not None
+    mgr.stop()

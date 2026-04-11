@@ -18,7 +18,7 @@ class Settings:
     # Ollama
     ollama_url: str = "http://localhost:11434"
     ollama_model: str = "llama3.2:1b"
-    skip_llm_threshold: int = 4
+    skip_llm_threshold: int = 8
 
     # Audio
     sample_rate: int = 16000
@@ -31,6 +31,7 @@ class Settings:
     hotkey_double_tap_interval: float = 0.3
     hotkey_command_mode: str = "<ctrl>+<alt>+c"
     hotkey_paste_last: str = "<ctrl>+<alt>+v"
+    hotkey_hold_to_talk: str = "alt_r"
 
     # Output
     output_method: str = "xdotool"
@@ -61,7 +62,7 @@ def load_settings() -> Settings:
         language=_env("WHISPR_LANGUAGE", "auto"),
         ollama_url=_env("OLLAMA_URL", "http://localhost:11434"),
         ollama_model=_env("OLLAMA_MODEL", "llama3.2:1b"),
-        skip_llm_threshold=int(_env("WHISPR_SKIP_LLM_THRESHOLD", "4")),
+        skip_llm_threshold=int(_env("WHISPR_SKIP_LLM_THRESHOLD", "8")),
         sample_rate=int(_env("AUDIO_SAMPLE_RATE", "16000")),
         device_index=int(device_index_raw) if device_index_raw else None,
         silence_threshold=float(_env("AUDIO_SILENCE_THRESHOLD", "0.03")),
@@ -70,6 +71,7 @@ def load_settings() -> Settings:
         hotkey_double_tap_interval=float(_env("HOTKEY_DOUBLE_TAP_INTERVAL", "0.3")),
         hotkey_command_mode=_env("HOTKEY_COMMAND_MODE", "<ctrl>+<alt>+c"),
         hotkey_paste_last=_env("HOTKEY_PASTE_LAST", "<ctrl>+<alt>+v"),
+        hotkey_hold_to_talk=_env("HOTKEY_HOLD_TO_TALK", "alt_r"),
         output_method=_env("OUTPUT_METHOD", "xdotool"),
         output_typing_delay=int(_env("OUTPUT_TYPING_DELAY", "12")),
         dictionary_path=Path(
