@@ -15,6 +15,7 @@ from whispr_flow.config.dictionary import (
 from whispr_flow.config.settings import load_settings
 from whispr_flow.hotkeys.manager import HotkeyManager
 from whispr_flow.llm.processor import TextProcessor
+from whispr_flow.output.writer import OutputWriter
 from whispr_flow.transcription.whisper import Transcriber
 
 
@@ -51,6 +52,10 @@ def main() -> None:
         replacements=replacements or None,
         snippets=snippets or None,
     )
+    writer = OutputWriter(
+        method=settings.output_method,
+        typing_delay_ms=settings.output_typing_delay,
+    )
 
     def _process_audio(audio: np.ndarray) -> None:
         result = transcriber.transcribe(audio)
@@ -66,6 +71,10 @@ def main() -> None:
         if processed.press_enter:
             print("  [enter]")
         print(f"  window: {processed.window_name}")
+
+        # Type into active window
+        writer.type_text(processed.text, press_enter=processed.press_enter)
+
         # Audio array goes out of scope here — memory freed
         print("Ready — press Ctrl+Alt+Space to record", flush=True)
 
@@ -82,13 +91,23 @@ def main() -> None:
             print("\nRecording... (press again to stop)", flush=True)
             recorder.start()
 
+    def _on_paste_last() -> None:
+        if writer.last_output:
+            print(f"Pasting last: {writer.last_output}")
+            threading.Thread(target=writer.paste_last, daemon=True).start()
+        else:
+            print("(no previous output to paste)")
+
     # Set up hotkeys
     hotkey_mgr = HotkeyManager()
     hotkey_mgr.register(settings.hotkey_push_to_talk, _on_push_to_talk)
+    hotkey_mgr.register(settings.hotkey_paste_last, _on_paste_last)
     hotkey_mgr.start()
 
     print(f"\nWhispr Flow — model: {settings.model_size}, device: {settings.device}")
+    print(f"Output method: {settings.output_method}")
     print("Ready — press Ctrl+Alt+Space to record")
+    print("Press Ctrl+Alt+V to paste last transcript")
     print("Press Ctrl+C to exit\n", flush=True)
 
     # Block until signal
