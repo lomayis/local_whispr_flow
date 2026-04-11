@@ -8,7 +8,9 @@ from whispr_flow.llm.processor import (
     _NEUTRAL_TONE,
     ProcessedText,
     TextProcessor,
+    _basic_capitalize,
     _detect_tone,
+    _llm_over_reduced,
 )
 
 # ── Tone detection ─────────────────────────────────────────────
@@ -241,3 +243,68 @@ def test_short_phrase_still_applies_replacements(mock_window):
     result = proc.process("deploy k8s")
     proc._client.chat.assert_not_called()
     assert "Kubernetes" in result.text
+
+
+# ── LLM over-reduction guard ──────────────────────────────────
+
+
+def test_over_reduced_true():
+    assert _llm_over_reduced("hello hello hello hello Claude", "Claude") is True
+
+
+def test_over_reduced_false_minor_cleanup():
+    assert _llm_over_reduced("um hello there how are you", "Hello there, how are you?") is False
+
+
+def test_over_reduced_false_equal():
+    assert _llm_over_reduced("hello world", "Hello world.") is False
+
+
+def test_over_reduced_empty_input():
+    assert _llm_over_reduced("", "anything") is False
+
+
+def test_over_reduced_exact_boundary():
+    # 4 words input, 2 words output = 50%, should NOT trigger (< 50% required)
+    assert _llm_over_reduced("one two three four", "one two") is False
+    # 4 words input, 1 word output = 25%, should trigger
+    assert _llm_over_reduced("one two three four", "one") is True
+
+
+# ── Basic capitalize fallback ─────────────────────────────────
+
+
+def test_basic_capitalize_simple():
+    assert _basic_capitalize("hello world") == "Hello world."
+
+
+def test_basic_capitalize_already_punctuated():
+    assert _basic_capitalize("hello world!") == "Hello world!"
+
+
+def test_basic_capitalize_question():
+    assert _basic_capitalize("is this working?") == "Is this working?"
+
+
+def test_basic_capitalize_empty():
+    assert _basic_capitalize("") == ""
+
+
+def test_basic_capitalize_preserves_rest():
+    assert _basic_capitalize("hELLO wORLD") == "HELLO wORLD."
+
+
+# ── Full pipeline with over-reduction guard ───────────────────
+
+
+@patch("whispr_flow.llm.processor.get_active_window_name", return_value="Alacritty")
+def test_process_rejects_summarized_output(mock_window):
+    proc = _make_processor(skip_llm_threshold=0)
+    mock_response = MagicMock()
+    mock_response.message.content = "Claude"
+    proc._client.chat.return_value = mock_response
+
+    result = proc.process("hello hello hello hello Claude")
+    # Should have rejected the LLM output and used basic capitalization
+    assert "hello" in result.text.lower()
+    assert len(result.text.split()) > 1

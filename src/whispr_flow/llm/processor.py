@@ -83,7 +83,7 @@ class TextProcessor:
     def __init__(
         self,
         ollama_url: str = "http://localhost:11434",
-        ollama_model: str = "llama3.2:3b",
+        ollama_model: str = "llama3.2:1b",
         replacements: dict[str, str] | None = None,
         snippets: dict[str, str] | None = None,
         skip_llm_threshold: int = 4,
@@ -118,6 +118,10 @@ class TextProcessor:
         else:
             tone = _detect_tone(window_name)
             cleaned = self._llm_cleanup(raw_text, tone)
+
+            # Guard: if the LLM dropped too many words, it summarized — reject it
+            if _llm_over_reduced(raw_text, cleaned):
+                cleaned = _basic_capitalize(raw_text)
 
         # 3. Dictionary replacements
         cleaned = self._apply_replacements(cleaned)
@@ -191,3 +195,24 @@ def _detect_tone(window_name: str) -> str:
     if _CASUAL_PATTERNS.search(window_name):
         return _CASUAL_TONE
     return _NEUTRAL_TONE
+
+
+def _llm_over_reduced(raw: str, cleaned: str) -> bool:
+    """Return True if the LLM output lost more than 50% of the input words."""
+    raw_count = len(raw.split())
+    cleaned_count = len(cleaned.split())
+    if raw_count == 0:
+        return False
+    return cleaned_count < raw_count * 0.5
+
+
+def _basic_capitalize(text: str) -> str:
+    """Apply basic capitalization to raw text as a safe fallback."""
+    text = text.strip()
+    if not text:
+        return text
+    # Capitalize first letter, add period if no ending punctuation
+    result = text[0].upper() + text[1:]
+    if result[-1] not in ".!?":
+        result += "."
+    return result
