@@ -1,10 +1,16 @@
-"""Tests for personal dictionary loading."""
+"""Tests for personal dictionary and snippets loading."""
 
 from pathlib import Path
 
 import yaml
 
-from whispr_flow.config.dictionary import load_dictionary_terms
+from whispr_flow.config.dictionary import (
+    load_dictionary_replacements,
+    load_dictionary_terms,
+    load_snippets,
+)
+
+# ── load_dictionary_terms ──────────────────────────────────────
 
 
 def test_missing_file_returns_empty():
@@ -63,3 +69,53 @@ def test_empty_file_returns_empty(tmp_path):
 
     terms = load_dictionary_terms(dictfile)
     assert terms == []
+
+
+# ── load_dictionary_replacements ───────────────────────────────
+
+
+def test_load_replacements_map(tmp_path):
+    dictfile = tmp_path / "dictionary.yml"
+    data = {"replacements": {"k8s": "Kubernetes", "postgres": "PostgreSQL"}}
+    dictfile.write_text(yaml.dump(data))
+
+    replacements = load_dictionary_replacements(dictfile)
+    assert replacements == {"k8s": "Kubernetes", "postgres": "PostgreSQL"}
+
+
+def test_load_replacements_missing_file():
+    assert load_dictionary_replacements(Path("/nonexistent/dictionary.yml")) == {}
+
+
+def test_load_replacements_no_replacements_key(tmp_path):
+    dictfile = tmp_path / "dictionary.yml"
+    dictfile.write_text(yaml.dump({"acronyms": ["API"]}))
+    assert load_dictionary_replacements(dictfile) == {}
+
+
+# ── load_snippets ──────────────────────────────────────────────
+
+
+def test_load_snippets(tmp_path):
+    snipfile = tmp_path / "snippets.yml"
+    data = {"snippets": {"my email": "user@example.com", "My Address": "123 Main St"}}
+    snipfile.write_text(yaml.dump(data))
+
+    snippets = load_snippets(snipfile)
+    assert snippets == {"my email": "user@example.com", "my address": "123 Main St"}
+
+
+def test_load_snippets_missing_file():
+    assert load_snippets(Path("/nonexistent/snippets.yml")) == {}
+
+
+def test_load_snippets_no_snippets_key(tmp_path):
+    snipfile = tmp_path / "snippets.yml"
+    snipfile.write_text(yaml.dump({"other": "data"}))
+    assert load_snippets(snipfile) == {}
+
+
+def test_load_snippets_malformed(tmp_path):
+    snipfile = tmp_path / "snippets.yml"
+    snipfile.write_text(":::bad")
+    assert load_snippets(snipfile) == {}

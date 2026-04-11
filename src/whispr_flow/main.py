@@ -7,9 +7,14 @@ import threading
 import numpy as np
 
 from whispr_flow.audio.recorder import AudioRecorder
-from whispr_flow.config.dictionary import load_dictionary_terms
+from whispr_flow.config.dictionary import (
+    load_dictionary_replacements,
+    load_dictionary_terms,
+    load_snippets,
+)
 from whispr_flow.config.settings import load_settings
 from whispr_flow.hotkeys.manager import HotkeyManager
+from whispr_flow.llm.processor import TextProcessor
 from whispr_flow.transcription.whisper import Transcriber
 
 
@@ -17,10 +22,14 @@ def main() -> None:
     """Start Whispr Flow."""
     settings = load_settings()
 
-    # Load personal dictionary
+    # Load personal dictionary and snippets
     dictionary_terms = load_dictionary_terms(settings.dictionary_path)
+    replacements = load_dictionary_replacements(settings.dictionary_path)
+    snippets = load_snippets(settings.snippets_path)
     if dictionary_terms:
         print(f"Loaded {len(dictionary_terms)} dictionary terms")
+    if snippets:
+        print(f"Loaded {len(snippets)} voice snippets")
 
     # Initialize components
     recorder = AudioRecorder(
@@ -36,13 +45,27 @@ def main() -> None:
         language=settings.language,
         dictionary_terms=dictionary_terms or None,
     )
+    processor = TextProcessor(
+        ollama_url=settings.ollama_url,
+        ollama_model=settings.ollama_model,
+        replacements=replacements or None,
+        snippets=snippets or None,
+    )
 
-    def _transcribe(audio: np.ndarray) -> None:
+    def _process_audio(audio: np.ndarray) -> None:
         result = transcriber.transcribe(audio)
-        if result:
-            print(f"\n[{result.language}] {result.text}")
-        else:
+        if not result:
             print("\n(no speech detected)")
+            print("Ready — press Ctrl+Alt+Space to record", flush=True)
+            return
+
+        print(f"  raw: [{result.language}] {result.text}")
+
+        processed = processor.process(result.text)
+        print(f"  out: {processed.text}")
+        if processed.press_enter:
+            print("  [enter]")
+        print(f"  window: {processed.window_name}")
         # Audio array goes out of scope here — memory freed
         print("Ready — press Ctrl+Alt+Space to record", flush=True)
 
@@ -50,9 +73,8 @@ def main() -> None:
         if recorder.is_recording:
             audio = recorder.stop()
             if audio is not None:
-                print("Transcribing...")
-                # Run transcription in a thread to avoid blocking the hotkey listener
-                threading.Thread(target=_transcribe, args=(audio,), daemon=True).start()
+                print("Processing...")
+                threading.Thread(target=_process_audio, args=(audio,), daemon=True).start()
             else:
                 print("(no audio captured)")
                 print("Ready — press Ctrl+Alt+Space to record", flush=True)
