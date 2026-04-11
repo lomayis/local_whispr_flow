@@ -26,6 +26,14 @@ class OutputWriter:
     def last_output(self) -> str | None:
         return self._last_output
 
+    @property
+    def output_method(self) -> str:
+        return self._method
+
+    @output_method.setter
+    def output_method(self, method: str) -> None:
+        self._method = method
+
     def type_text(self, text: str, press_enter: bool = False) -> None:
         """Type text into the active window and optionally press Enter."""
         if not text:
