@@ -73,7 +73,7 @@ class TrayIcon:
         if self._icon is not None:
             _, _, label = _STATE_COLORS[state]
             self._icon.icon = _create_icon_image(state)
-            self._icon.title = f"Whispr Flow — {label}"
+            self._icon.title = f"Whispr Flow - {label}"
 
     def set_output_method(self, method: str) -> None:
         """Update the tracked output method (for menu display)."""
@@ -86,7 +86,7 @@ class TrayIcon:
         self._icon = Icon(
             name="whispr-flow",
             icon=_create_icon_image(self._state),
-            title="Whispr Flow — Idle",
+            title="Whispr Flow - Idle",
             menu=Menu(
                 MenuItem(
                     lambda _: f"State: {_STATE_COLORS[self._state][2]}",

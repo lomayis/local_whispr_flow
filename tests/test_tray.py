@@ -54,7 +54,7 @@ def test_set_state_updates_icon_when_running():
     tray._icon = MagicMock()
     tray.set_state(TrayState.HANDS_FREE)
     assert tray.state == TrayState.HANDS_FREE
-    assert tray._icon.title == "Whispr Flow — Hands-free"
+    assert tray._icon.title == "Whispr Flow - Hands-free"
 
 
 def test_set_state_safe_when_not_running():
