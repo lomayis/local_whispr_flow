@@ -27,7 +27,14 @@ class Transcriber:
         self._initial_prompt = self._build_initial_prompt(dictionary_terms)
 
         print(f"Loading whisper model '{model_size}' (device={device}, compute={compute_type})...")
-        self._model = WhisperModel(model_size, device=device, compute_type=compute_type)
+        try:
+            self._model = WhisperModel(model_size, device=device, compute_type=compute_type)
+        except (RuntimeError, OSError) as e:
+            if device == "cpu":
+                raise
+            print(f"WARNING: Failed to load model on {device}: {e}")
+            print("Falling back to CPU (this will be slower)...")
+            self._model = WhisperModel(model_size, device="cpu", compute_type="int8")
         print("Model loaded.")
 
     def transcribe(self, audio: np.ndarray) -> TranscriptionResult | None:
