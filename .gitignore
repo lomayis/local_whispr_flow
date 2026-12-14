@@ -6,6 +6,8 @@ __pycache__/
 *.wav
 *.mp3
 .env
+.env.*
+!.env.example
 *.egg-info/
 dist/
 build/
@@ -14,3 +16,24 @@ build/
 .secrets.baseline
 *.so
 *.dylib
+
+# Local configuration, session transcripts and evaluation output
+/.aws/
+/.codex/
+/.agents/
+/coding_agent_session*.txt
+/results*.csv
+/dictionary.yml
+/snippets.yml
+*.flac
+*.m4a
+*.ogg
+*.log
+*.ses
+
+# Downloaded weights and compiled speech engines
+*.gguf
+*.safetensors
+*.onnx
+*.onnx.data
+*.trt

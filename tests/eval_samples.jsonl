@@ -1,0 +1,70 @@
+// Each line is a JSON object: {raw, expected, context_window, app_context, category, notes}
+//   raw            — what whisper transcribed
+//   expected       — the cleaned output you'd want typed
+//   context_window — informational; the active window title (not used by the model)
+//   app_context    — "formal" | "casual" | "neutral" — picks tone instruction
+//   category       — taxonomy bucket; eval reports per-category metrics so a model
+//                    that nails one category and bombs another doesn't get hidden
+//                    in the aggregate. Categories:
+//                      filler_removal       — strip um/uh/like
+//                      self_correction      — speaker corrects themselves mid-utterance
+//                      meaningful_repetition — repetition that's NOT a filler artifact
+//                      trailing_off         — incomplete thoughts ending in "..." / "yeah"
+//                      proper_nouns         — capitalize names, brands, technical terms
+//                      context_dependent    — same raw, different output by app_context
+//                      already_clean        — no changes needed (regression test)
+//                      topic_shift          — multi-sentence with a topic change
+//   notes          — freeform; what this sample is meant to test
+// Lines starting with "//" and blank lines are ignored.
+//
+// Keep the shared examples synthetic. Use a separate local file for private
+// evaluation data and leave personal transcripts out of version control.
+
+// ── filler_removal ─────────────────────────────────────────────
+{"raw": "um so i was thinking we could ship the feature on friday", "expected": "I was thinking we could ship the feature on Friday.", "context_window": "Slack | #general", "app_context": "casual", "category": "filler_removal", "notes": "fillers + capitalization"}
+{"raw": "you know like i think we should probably you know go ahead and merge it", "expected": "I think we should go ahead and merge it.", "context_window": "Discord", "app_context": "casual", "category": "filler_removal", "notes": "heavy filler removal"}
+{"raw": "please find attached the q two report uh which contains the financial summary", "expected": "Please find attached the Q2 report, which contains the financial summary.", "context_window": "Thunderbird - Compose", "app_context": "formal", "category": "filler_removal", "notes": "formal tone, comma insertion"}
+{"raw": "can you basically just like restart the docker container please", "expected": "Can you restart the Docker container please?", "context_window": "Alacritty", "app_context": "neutral", "category": "filler_removal", "notes": "fillers + question mark"}
+
+// ── self_correction ────────────────────────────────────────────
+{"raw": "the meeting is tomorrow no wait friday", "expected": "The meeting is Friday.", "context_window": "Slack", "app_context": "casual", "category": "self_correction", "notes": "no wait"}
+{"raw": "i wanted to confirm the launch is on the fifteenth i mean the sixteenth of march", "expected": "I wanted to confirm the launch is on the sixteenth of March.", "context_window": "Gmail", "app_context": "formal", "category": "self_correction", "notes": "i mean"}
+{"raw": "send it to alice no actually send it to bob", "expected": "Send it to Bob.", "context_window": "Slack", "app_context": "casual", "category": "self_correction", "notes": "no actually"}
+{"raw": "the bug is on line forty two no sorry forty seven", "expected": "The bug is on line 47.", "context_window": "Alacritty", "app_context": "neutral", "category": "self_correction", "notes": "no sorry + numeric"}
+
+// ── meaningful_repetition ──────────────────────────────────────
+{"raw": "hello hello hello", "expected": "Hello, hello, hello.", "context_window": "Alacritty", "app_context": "neutral", "category": "meaningful_repetition", "notes": "mic test - preserve, not collapse"}
+{"raw": "this is very very important", "expected": "This is very, very important.", "context_window": "Slack", "app_context": "casual", "category": "meaningful_repetition", "notes": "emphasis, not filler"}
+{"raw": "no no no thats not what i meant", "expected": "No, no, no, that's not what I meant.", "context_window": "Slack", "app_context": "casual", "category": "meaningful_repetition", "notes": "emphatic negation"}
+
+// ── trailing_off ───────────────────────────────────────────────
+{"raw": "so i was thinking maybe we should yeah", "expected": "So I was thinking maybe we should... yeah.", "context_window": "Slack", "app_context": "casual", "category": "trailing_off", "notes": "incomplete thought - don't invent ending"}
+{"raw": "and then he said well", "expected": "And then he said... well.", "context_window": "Slack", "app_context": "casual", "category": "trailing_off", "notes": "trailing pause"}
+
+// ── proper_nouns ───────────────────────────────────────────────
+{"raw": "deploy the kubernetes pod to staging then run terraform apply", "expected": "Deploy the Kubernetes pod to staging, then run terraform apply.", "context_window": "Alacritty", "app_context": "neutral", "category": "proper_nouns", "notes": "tech term capitalization"}
+{"raw": "ping me on signal not telegram", "expected": "Ping me on Signal, not Telegram.", "context_window": "Discord", "app_context": "casual", "category": "proper_nouns", "notes": "brand name capitalization"}
+
+// ── context_dependent ──────────────────────────────────────────
+// Same raw text, different app_context — outputs should diverge by tone.
+{"raw": "thanks i appreciate it", "expected": "Thank you, I appreciate it.", "context_window": "Thunderbird - Compose", "app_context": "formal", "category": "context_dependent", "notes": "formal expansion of contractions"}
+{"raw": "thanks i appreciate it", "expected": "Thanks, I appreciate it.", "context_window": "Slack", "app_context": "casual", "category": "context_dependent", "notes": "casual contraction kept"}
+
+// ── already_clean ──────────────────────────────────────────────
+// Critical regression: small models often can't resist editing.
+{"raw": "the deployment succeeded at 3 pm", "expected": "The deployment succeeded at 3 pm.", "context_window": "Alacritty", "app_context": "neutral", "category": "already_clean", "notes": "minimal change - just final period"}
+{"raw": "looking forward to the meeting", "expected": "Looking forward to the meeting.", "context_window": "Gmail", "app_context": "formal", "category": "already_clean", "notes": "already well-formed"}
+
+// ── topic_shift ────────────────────────────────────────────────
+{"raw": "the bug is fixed also can you review the pr i sent yesterday", "expected": "The bug is fixed. Also, can you review the PR I sent yesterday?", "context_window": "Slack", "app_context": "casual", "category": "topic_shift", "notes": "two topics - sentence boundary"}
+{"raw": "lunch at noon by the way the demo went well", "expected": "Lunch at noon. By the way, the demo went well.", "context_window": "Slack", "app_context": "casual", "category": "topic_shift", "notes": "topic shift mid-utterance"}
+
+// ── long_form ──────────────────────────────────────────────────
+// Real dictation routinely runs 30-80 words. Short samples can mask paraphrasing
+// and content drop that only show up at length. Score these especially on F1
+// (word retention) — exact match is unrealistic at this length.
+{"raw": "so um i was thinking we could probably you know take the approach where we batch up the events and then send them to the queue every like five seconds or so instead of doing it one at a time which is causing all that backpressure", "expected": "I was thinking we could take the approach where we batch up the events and then send them to the queue every five seconds or so, instead of doing it one at a time, which is causing all that backpressure.", "context_window": "Slack", "app_context": "casual", "category": "long_form", "notes": "47 words, heavy fillers, technical content"}
+{"raw": "hi alice i wanted to follow up on the q three planning doc and see if you had any thoughts on the staffing section in particular i think we may need to revisit the headcount numbers given the latest forecast from finance", "expected": "Hi Alice, I wanted to follow up on the Q3 planning doc and see if you had any thoughts on the staffing section. In particular, I think we may need to revisit the headcount numbers given the latest forecast from finance.", "context_window": "Thunderbird - Compose", "app_context": "formal", "category": "long_form", "notes": "40 words, formal email, sentence boundary detection"}
+{"raw": "the deploy went out at three pm and then we noticed the latency spike around three fifteen i mean three twenty actually and then we rolled back at three thirty after the on call confirmed it was the new release", "expected": "The deploy went out at 3 pm and then we noticed the latency spike around 3:20, and then we rolled back at 3:30 after the on-call confirmed it was the new release.", "context_window": "Alacritty", "app_context": "neutral", "category": "long_form", "notes": "40 words, mid-sentence self-correction, multiple times"}
+{"raw": "okay so the plan is we ship the feature flag dark on monday then we ramp to ten percent on tuesday assuming metrics look good and then full rollout on wednesday or thursday depending on what the dashboard says", "expected": "Okay, so the plan is: we ship the feature flag dark on Monday, then we ramp to 10% on Tuesday assuming metrics look good, and then full rollout on Wednesday or Thursday depending on what the dashboard says.", "context_window": "Slack", "app_context": "casual", "category": "long_form", "notes": "38 words, multi-clause plan, no fillers - tests if model adds them"}
+{"raw": "can you basically just go through the pr and like leave comments on anything that looks weird especially around the error handling because i wasn't sure if we should be raising or returning none in those edge cases", "expected": "Can you go through the PR and leave comments on anything that looks weird, especially around the error handling? I wasn't sure if we should be raising or returning None in those edge cases.", "context_window": "Slack", "app_context": "casual", "category": "long_form", "notes": "37 words, fillers + question + technical terms (PR, None)"}

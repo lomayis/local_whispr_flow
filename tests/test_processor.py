@@ -48,9 +48,11 @@ def _make_processor(**kwargs) -> TextProcessor:
     proc = TextProcessor.__new__(TextProcessor)
     proc._client = MagicMock()
     proc._model = "test"
+    proc._assistant_model = kwargs.get("assistant_model", "")
     proc._replacements = kwargs.get("replacements", {})
     proc._snippets = kwargs.get("snippets", {})
     proc._skip_llm_threshold = kwargs.get("skip_llm_threshold", 4)
+    proc._keep_alive = "24h"
     return proc
 
 
@@ -99,7 +101,7 @@ def test_apply_replacements_empty():
 
 
 def test_enter_suffix_pattern():
-    from whispr_flow.llm.processor import _ENTER_SUFFIX
+    from whispr_flow.llm.formatting import _ENTER_SUFFIX
 
     assert _ENTER_SUFFIX.search("Send this message press enter")
     assert _ENTER_SUFFIX.search("Done press enter.")
@@ -123,12 +125,9 @@ def test_process_snippet_bypasses_llm(mock_window):
 @patch("whispr_flow.llm.processor.get_active_window_name", return_value="Alacritty")
 def test_process_with_press_enter(mock_window):
     proc = _make_processor()
-    # Mock Ollama to return text with "press enter"
-    mock_response = MagicMock()
-    mock_response.message.content = "Hello world press enter"
-    proc._client.chat.return_value = mock_response
-
-    result = proc.process("hello world press enter")
+    # Parse the explicit key before evaluating the short-phrase threshold.
+    result = proc.process("Hello world press enter")
+    proc._client.chat.assert_not_called()
     assert result.text == "Hello world"
     assert result.press_enter is True
 
@@ -308,3 +307,31 @@ def test_process_rejects_summarized_output(mock_window):
     # Should have rejected the LLM output and used basic capitalization
     assert "hello" in result.text.lower()
     assert len(result.text.split()) > 1
+
+
+def test_assistant_and_selection_use_dedicated_local_weights():
+    processor = _make_processor(assistant_model="qwen3.5:4b", skip_llm_threshold=2)
+    processor._client.chat.return_value.message.content = "Paris"
+    assert processor.answer("Capital of France?") == "Paris"
+    assert processor.transform("Rome", "Change to Paris") == "Paris"
+    processor._client.chat.return_value.message.content = "Where are we?"
+    processor.process("Where are we?", window_name="")
+    assert [call.kwargs["model"] for call in processor._client.chat.call_args_list] == [
+        "qwen3.5:4b",
+        "qwen3.5:4b",
+        "test",
+    ]
+    processor._client.show.return_value.modelinfo = {}
+    assert processor.answer("Should stay local") == ""
+    assert processor._client.chat.call_count == 3
+
+
+def test_text_edit_template_keeps_dictation_separate_from_instructions():
+    processor = _make_processor(skip_llm_threshold=0)
+    processor._model = "openwhispr-text-edit:2b"
+    processor._client.chat.return_value.message.content = "What is your name?"
+    assert processor.process("What is your name?", window_name="").text == "What is your name?"
+    messages = processor._client.chat.call_args.kwargs["messages"]
+    assert "Never answer" in messages[0]["content"]
+    assert messages[1]["content"] == "<transcript>\nWhat is your name?\n</transcript>"
+    assert processor.transform("original", "shorten") == "original"

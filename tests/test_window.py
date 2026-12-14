@@ -2,7 +2,17 @@
 
 from unittest.mock import patch
 
+import pytest
+
 from whispr_flow.output.window import get_active_window_name, get_selected_text
+
+
+@pytest.fixture(autouse=True)
+def desktop(monkeypatch):
+    monkeypatch.delenv("NIRI_SOCKET", raising=False)
+    monkeypatch.delenv("WAYLAND_DISPLAY", raising=False)
+    monkeypatch.setenv("XDG_SESSION_TYPE", "x11")
+
 
 # ── get_active_window_name ─────────────────────────────────────
 

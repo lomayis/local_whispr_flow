@@ -1,157 +1,145 @@
 # Whispr Flow
 
-Privacy-first local voice-to-text dictation for Linux. A local clone of [Wispr Flow](https://wisprflow.com/) — no cloud, no telemetry, everything on localhost.
+Local Linux dictation for Niri on Wayland and for X11. Focus a text field and **hold Right Alt**. Speak when the small black waveform appears. **Release Right Alt** to insert the cleaned text at your cursor.
 
-Hit a hotkey, speak, and clean text gets typed wherever your cursor is.
+For example, say “Um, please schedule the meeting for Tuesday. No wait, Friday. New paragraph. Bring the weekly report.” The result is
 
-## Architecture
+> Please schedule the meeting for Friday.
+>
+> Bring the weekly report.
 
-```mermaid
-graph TD
-    A["Hotkey (pynput)"] --> B{Mode?}
-    B -->|Push-to-talk| C["Hold to record"]
-    B -->|Hands-free| D["Double-tap toggle"]
-    B -->|Command| E["Highlight + speak instruction"]
+## Using it on Niri
 
-    C --> F["Mic Capture (sounddevice)"]
-    D --> F
-    E --> F
+Right Alt is the only key you need. Left Alt keeps working normally. The app starts on the first hold, then stays ready with the microphone off between recordings. The waveform disappears after processing. A second hold within five seconds in the same window continues with a space.
 
-    F -->|"PCM float32 @ 16kHz"| G["Transcription (faster-whisper + CUDA)"]
-    G -->|"raw text + language"| H["Text Processing (Ollama)"]
+While you speak, the latest two lines appear above the waveform. Draft words can change as you speak. Only the final edit reaches your text field when you release Right Alt. Pausing lets the app start cleanup early. If you resume, it verifies the transcript again before pasting.
 
-    H --> H1["Filler removal"]
-    H --> H2["Punctuation & grammar"]
-    H --> H3["Course correction"]
-    H --> H4["Voice commands"]
-    H --> H5["Snippet expansion"]
-    H --> H6["Context-aware formatting"]
+The caption and waveform let clicks pass through and never take keyboard focus. The caption is visible to anyone who can see your screen. Set `WHISPR_LIVE_PREVIEW=0` to keep only the waveform. If GTK layer shell is unavailable, the app uses desktop notifications without captions. Set `WHISPR_INDICATOR=0` to use notifications instead.
 
-    H --> I["Output (xdotool)"]
-    I --> J["Active Window"]
+### Optional shortcuts
 
-    K["System Tray (pystray)"] -.->|"status"| A
+| Shortcut | Action |
+|---|---|
+| Ctrl + Right Alt | Hold Ctrl first, hold Right Alt and speak a question or drafting request. Release to insert the answer |
+| Ctrl+Alt+Space | Start dictation, then stop and insert |
+| Ctrl+Alt+Escape | Cancel recording or discard a pending result |
+| Ctrl+Alt+H | Toggle hands-free dictation. Pauses split speech into segments |
+| Ctrl+Alt+C | Select text first. Press once, speak an edit such as “make this shorter”, then press again |
+| Ctrl+Alt+V | Insert the last transcript again |
 
-    style G fill:#4a9,stroke:#333
-    style H fill:#49a,stroke:#333
-```
+**Dictate or ask.** Right Alt by itself types “What is the capital of France?” Hold Ctrl first and then Right Alt to get “Paris” instead. The waveform turns light blue when you ask or edit. To revise a selection, use Ctrl+Alt+C and say “Make this more concise” or “Turn this into a checklist.” The assistant can answer, draft, translate and rewrite text. It has no web or desktop tools and never sends a message. Its output goes into the focused app for review.
 
-## Features
+Keep the destination focused until the indicator disappears. If you change windows while a dictation is processing, the app keeps the result in memory. Focus the intended field and press **Ctrl+Alt+V**. The window check cannot detect a different field inside the same window. Selection edits require the app to expose its primary selection.
 
-- **Push-to-talk** — hold hotkey to record, release to transcribe
-- **Hands-free mode** — double-tap to toggle continuous dictation
-- **Command mode** — highlight text, speak an instruction ("make this concise"), text is transformed
-- **Context-aware formatting** — detects active window, writes formal for email vs casual for chat
-- **Personal dictionary** — custom vocab and jargon replacements
-- **Voice snippets** — "insert my email" pastes a configured string
-- **Voice commands** — "press enter", "new paragraph", etc.
-- **Multi-language** — auto-detection or specify a language
-- **System tray** — pystray icon works with i3bar
-- **Paste last transcript** — hotkey to re-paste the last output
-- **Works anywhere** — xdotool types into any X11 application
+Wayland paste uses `wl-clipboard` and the compositor's virtual keyboard protocol. It sends Ctrl+V in most apps and Ctrl+Shift+V in recognized terminals. The clipboard is temporarily replaced, marked sensitive, and restored if unchanged. Restoration preserves one format, preferring plain text. Rich formatting may be lost and clipboard managers may keep a copy. Apps with custom shortcuts, password fields, and apps that block paste may require different handling.
 
-## Requirements
+## Set up a new checkout
 
-- Linux with X11 (tested on Pop!_OS 24.04 + i3wm)
-- Python 3.12+
-- NVIDIA GPU with CUDA (for faster-whisper acceleration)
-- [Ollama](https://ollama.com/) running locally
-- `xdotool` installed (`sudo apt install xdotool`)
-
-## Setup
+Use Python 3.12 or newer, PortAudio, and a local Ollama server. CUDA is optional. On Fedora with Niri, install the desktop prerequisites and create the environment.
 
 ```bash
-# 1. Clone
-git clone https://github.com/lomayis/local_whispr_flow.git
-cd local_whispr_flow
-
-# 2. Create venv
+sudo dnf install python3.12 portaudio wl-clipboard libnotify gtk-layer-shell python3-gobject python3-cairo
 python3.12 -m venv venv
-source venv/bin/activate
-
-# 3. Install
-pip install -e ".[dev]"
-
-# 4. Configure
-cp .env.example .env
-# Edit .env — set your preferred model size, hotkeys, etc.
-
-# 5. Install pre-commit hooks
-pre-commit install
-
-# 6. Pull an Ollama model for text cleanup
-ollama pull llama3.2:3b
-
-# 7. Run
-whispr-flow
+venv/bin/python -m pip install -e '.[dev]'
+cp -n .env.example .env
 ```
 
-## Configuration
+Download the weights once on a connected machine, or transfer the cached weights from another machine. For a CUDA desktop, set `WHISPR_MODEL_SIZE=turbo` in `.env` and use the following commands. For a smaller CPU setup, substitute `base` for `turbo` in both places.
 
-All settings live in `.env`. See [`.env.example`](.env.example) for all options.
+```bash
+venv/bin/python -c 'from faster_whisper.utils import download_model; download_model("turbo")'
+ollama pull gemma4:e4b-it-q4_K_M
+ollama pull qwen3.5:4b  # Optional assistant, enable OLLAMA_ASSISTANT_MODEL=qwen3.5:4b in .env
+./run.sh --doctor
+python3 scripts/install_niri.py
+./run.sh
+```
 
-Key settings:
+To enable the assistant, set `OLLAMA_ASSISTANT_MODEL=qwen3.5:4b` in `.env` before starting. On X11, Ctrl+Alt+A toggles the assistant. Other Wayland compositors can bind `run.sh assistant` to a key. The Niri-specific `assistant-hold` action uses the same release detection as Right Alt.
 
-| Variable | Default | Description |
-|----------|---------|-------------|
-| `WHISPR_MODEL_SIZE` | `base` | Whisper model: tiny, base, small, medium, large-v3 |
-| `WHISPR_DEVICE` | `auto` | Device: cuda, cpu, auto |
-| `OLLAMA_MODEL` | `llama3.2:3b` | Ollama model for text cleanup |
-| `HOTKEY_PUSH_TO_TALK` | `Ctrl+Alt+Space` | Push-to-talk hotkey |
-| `HOTKEY_COMMAND_MODE` | `Ctrl+Alt+C` | Command mode hotkey |
-| `OUTPUT_METHOD` | `xdotool` | Output method: xdotool or xclip |
+The Niri installer validates a copy of your config and saves a timestamped backup before updating the keyboard and shortcut sections. It targets the default single US layout with an empty `xkb {}` block. It leaves custom keyboard configurations alone. If you move the checkout, update the launcher paths in `~/.config/niri/config.kdl`.
 
-### Personal Dictionary
+Niri 26.04 exposes a press binding but no release binding. The installer dedicates Right Alt using XKB's `grp:switch` with two identical US layouts. The `Mode_switch` binding starts recording. While recording, the app checks the active layout over Niri IPC to detect release. It never needs access to raw keyboard devices. To undo this, restore the prior `xkb {}` block and remove the Whispr Flow `Mode_switch` and `Ctrl+Mode_switch` lines. The optional bindings can be removed independently.
 
-Create `~/.config/whispr-flow/dictionary.yml`:
+On other Wayland compositors, bind the commands below to global shortcuts. Disable key repeat. Use `hold` and `release` only if separate press and release bindings are supported. For compositors without the virtual keyboard protocol, `OUTPUT_METHOD=ydotool` requires a working ydotoold socket. The focus check on Wayland currently uses Niri IPC.
+
+On X11, install `xdotool` and `xclip`, then run `./run.sh`. Right Alt is hold-to-talk, Ctrl+Alt+Space toggles recording, and double-tapping it toggles hands-free mode. Edit the `HOTKEY_*` variables in `.env` for X11. The tray is optional.
+
+## Faster speech recognition on NVIDIA Linux
+
+The [local benchmark](BENCHMARKS.md) compares six speech models and six editors. In these tests, full Cohere Transcribe 2 with Gemma 4 E4B gave the best combination of accuracy and responsiveness. Qwen 3.5 4B handles explicit requests and edits. To build the selected engine on a compatible CUDA 13 desktop, install `uv` and `curl`, cache Whisper Turbo as above, then run the installer from the project root. It creates an isolated TensorRT environment in `venv/cohere`, verifies the model weights and builds engines for the local GPU. Allow several minutes and about 25 GB of free disk space for the build.
+
+```bash
+venv/bin/python scripts/install_cohere.py full
+```
+
+Set these values in `.env` and restart the app.
+
+```dotenv
+WHISPR_ASR=cohere-full
+WHISPR_MODEL_SIZE=turbo
+WHISPR_LANGUAGE=en
+OLLAMA_MODEL=gemma4:e4b-it-q4_K_M
+OLLAMA_ASSISTANT_MODEL=qwen3.5:4b
+```
+
+Run `./run.sh --doctor` to check the chosen engine. Use `./run.sh quit` when idle, then `./run.sh` to start with the new settings. Loading the speech model takes several seconds on a cold launch. The app stays ready until you quit. Ollama can unload idle models after ten minutes and the app starts warming them when you speak again.
+
+* For lower GPU usage, run `venv/bin/python scripts/install_cohere.py nano` and set `WHISPR_ASR=cohere-nano`. If a worker fails, the app retries locally with the configured Whisper model. No audio files or network listener are needed for the worker.
+* For the previous multilingual setup, set `WHISPR_ASR=whisper` and `WHISPR_LANGUAGE=auto`. Clear `OLLAMA_ASSISTANT_MODEL` to use the original editor for selection edits and turn off question answering.
+* The Cohere runtime returns text without a detected language tag. Use `en` for English commands and layout rules. With Cohere in `auto`, speech recognition and model cleanup still work, but language-specific commands are disabled. Dictionary replacements and snippets work with either engine. Only Whisper uses dictionary terms as recognition hints.
+
+## Local processing and personalization
+
+* Whisper loads the cached model or a local model directory and retries on CPU if CUDA is unavailable. The app never downloads missing weights during dictation.
+* On Wayland, the live preview uses a rolling window of up to 12 seconds of audio. It aims to refresh every 160 ms with Cohere, 320 ms with CUDA Whisper and 900 ms on CPU. Slow decodes skip intermediate updates. A full-quality pass at a pause can be reused, and any remaining speech is finalized on release. Cancellation discards the draft and any pending paste.
+* The local editor corrects grammar, obvious misheard words, false starts and mid-sentence changes. For example, “Can you send that to John? No, actually, make that Sarah” becomes “Can you send that to Sarah?” Corrections apply to the current recording. To change text that's already been inserted, use the selection shortcut.
+* By default, cleanup runs on phrases of two or more words, including list entries and text with spoken punctuation. Single words and exact snippets stay literal. Set `WHISPR_SKIP_LLM_THRESHOLD=0` to include individual words.
+* Text cleanup uses loopback Ollama. The app rejects remote URLs and cloud model tags. It checks for installed model weights before submitting text. If a correction fails, it warns you, inserts the basic formatting and tries again on the next recording. Set `OLLAMA_MODEL=` to disable automatic model cleanup. Explicit edits can still use `OLLAMA_ASSISTANT_MODEL`.
+* Audio and transcript history are not saved by the app. The most recent result stays in memory until replaced or the process exits. Desktop status messages omit transcripts. The destination app and clipboard manager have their own storage policies.
+* In English, try “new line”, “new paragraph”, “comma”, “question mark”, repeated “bullet point” cues, or “number one … number two …”. Saying **press enter** at the end of a dictation sends the Enter key and can submit a message or terminal command.
+* The model can make mistakes, especially with names, numbers and ambiguous corrections. Set `WHISPR_LANGUAGE=en` for English-only use if short clips are misidentified. See [.env.example](.env.example) for microphone and model settings.
+
+Put optional vocabulary in `~/.config/whispr-flow/dictionary.yml`. Replacements match whole terms, longest first.
 
 ```yaml
 replacements:
-  kubernetes: Kubernetes
-  k8s: Kubernetes
+  whispr flow: Wispr Flow
   postgres: PostgreSQL
-
 acronyms:
   - API
-  - CLI
-  - GPU
   - CUDA
 ```
 
-### Voice Snippets
-
-Create `~/.config/whispr-flow/snippets.yml`:
+Put shortcuts in `~/.config/whispr-flow/snippets.yml`. Say “signature” or “insert signature” on its own to expand the entire snippet.
 
 ```yaml
 snippets:
-  my email: user@example.com
-  my address: 123 Main St, City, State 12345
   signature: "Best regards,\nYour Name"
+  my email: user@example.com
 ```
 
-## Default Hotkeys
+## Diagnostics and controls
 
-| Hotkey | Action |
-|--------|--------|
-| `Ctrl+Alt+Space` | Push-to-talk (hold to record) |
-| `Ctrl+Alt+Space` (double-tap) | Toggle hands-free mode |
-| `Ctrl+Alt+C` | Command mode (highlight text first) |
-| `Ctrl+Alt+V` | Paste last transcript |
+```bash
+./run.sh --doctor                 # Check devices, output and a sample grammar correction without recording
+./run.sh --transcribe sample.wav  # Print cleaned text without pasting
+venv/bin/python -m sounddevice    # List microphone indices for AUDIO_DEVICE_INDEX
+./run.sh status
+./run.sh cancel
+./run.sh quit                     # Restart after editing settings or vocabulary
+```
+
+The other session commands are `toggle`, `hands-free`, `command`, `assistant`, `paste`, `hold`, `release` and `stop`. Commands use a private per-user Unix socket. Launch `./run.sh` in a terminal to see state changes.
 
 ## Development
 
+Run the full test suite from a desktop with X11 or XWayland for the pynput tests and access to local Unix sockets.
+
 ```bash
-# Lint
-ruff check --fix src/ tests/
-
-# Format
-ruff format src/ tests/
-
-# Test
-pytest
-
-# Pre-commit
-pre-commit run --all-files
+venv/bin/python -m pytest -q
+venv/bin/ruff check src tests scripts/install_niri.py
+venv/bin/ruff format --check src tests scripts/install_niri.py
 ```
 
 ## License

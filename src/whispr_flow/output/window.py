@@ -1,43 +1,53 @@
-"""Active window detection and X11 selection utilities."""
+"""Focused window identity and primary selection on Niri and X11."""
 
+import json
+import os
 import subprocess
+from dataclasses import dataclass
+
+
+def is_wayland() -> bool:
+    return bool(os.getenv("WAYLAND_DISPLAY")) or os.getenv("XDG_SESSION_TYPE") == "wayland"
+
+
+def _read(*args: str) -> str:
+    try:
+        result = subprocess.run(list(args), capture_output=True, text=True, timeout=2)
+        return result.stdout if result.returncode == 0 else ""
+    except (OSError, subprocess.TimeoutExpired, UnicodeError):
+        return ""
+
+
+@dataclass(frozen=True)
+class Window:
+    id: str = ""
+    name: str = "unknown"
+    app_id: str = ""
+
+
+def focused_window() -> Window:
+    if os.getenv("NIRI_SOCKET"):
+        try:
+            data = json.loads(_read("niri", "msg", "--json", "focused-window"))
+        except ValueError:
+            return Window()
+        if not isinstance(data, dict) or "id" not in data:
+            return Window()
+        app = data.get("app_id") or ""
+        title = data.get("title") or ""
+        return Window(str(data["id"]), f"{app} {title}".strip() or "unknown", app)
+    if is_wayland():
+        return Window()
+    window_id = _read("xdotool", "getactivewindow").strip()
+    return Window(window_id, _read("xdotool", "getwindowname", window_id).strip() or "unknown")
 
 
 def get_active_window_name() -> str:
-    """Return the name of the currently focused window.
-
-    Uses xdotool under X11. Returns "unknown" if xdotool is not installed,
-    not running under X11, or any other error occurs.
-    """
-    try:
-        result = subprocess.run(
-            ["xdotool", "getactivewindow", "getwindowname"],
-            capture_output=True,
-            text=True,
-            timeout=2,
-        )
-        if result.returncode == 0 and result.stdout.strip():
-            return result.stdout.strip()
-    except (FileNotFoundError, subprocess.TimeoutExpired, OSError):
-        pass
-    return "unknown"
+    return focused_window().name
 
 
 def get_selected_text() -> str:
-    """Return the currently highlighted/selected text via X11 primary selection.
-
-    Uses xclip to read the PRIMARY selection (text highlighted with mouse or
-    keyboard selection, not Ctrl+C clipboard). Returns empty string on failure.
-    """
-    try:
-        result = subprocess.run(
-            ["xclip", "-selection", "primary", "-o"],
-            capture_output=True,
-            text=True,
-            timeout=2,
-        )
-        if result.returncode == 0:
-            return result.stdout
-    except (FileNotFoundError, subprocess.TimeoutExpired, OSError):
-        pass
-    return ""
+    """Use PRIMARY, never stale data from the regular copy/paste clipboard."""
+    if is_wayland():
+        return _read("wl-paste", "--primary", "--no-newline", "--type", "text")
+    return _read("xclip", "-selection", "primary", "-o")

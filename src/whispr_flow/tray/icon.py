@@ -1,11 +1,16 @@
 """System tray icon via pystray — works with i3bar on X11."""
 
+from __future__ import annotations
+
 import threading
 from collections.abc import Callable
 from enum import Enum
+from typing import TYPE_CHECKING
 
 from PIL import Image, ImageDraw
-from pystray import Icon, Menu, MenuItem
+
+if TYPE_CHECKING:
+    from pystray import Icon, MenuItem
 
 
 class TrayState(Enum):
@@ -83,6 +88,8 @@ class TrayIcon:
 
     def start(self) -> None:
         """Start the tray icon in a daemon thread."""
+        from pystray import Icon, Menu, MenuItem
+
         self._icon = Icon(
             name="whispr-flow",
             icon=_create_icon_image(self._state),

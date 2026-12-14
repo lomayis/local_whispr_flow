@@ -41,9 +41,11 @@ def load_dictionary_replacements(path: Path) -> dict[str, str]:
         return {}
 
     replacements = data.get("replacements")
+    acronyms = data.get("acronyms")
+    terms = {str(a).lower(): str(a) for a in acronyms} if isinstance(acronyms, list) else {}
     if isinstance(replacements, dict):
-        return {str(k): str(v) for k, v in replacements.items()}
-    return {}
+        terms.update({str(k): str(v) for k, v in replacements.items()})
+    return terms
 
 
 def load_snippets(path: Path) -> dict[str, str]:

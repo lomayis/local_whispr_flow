@@ -87,10 +87,10 @@ def test_load_replacements_missing_file():
     assert load_dictionary_replacements(Path("/nonexistent/dictionary.yml")) == {}
 
 
-def test_load_replacements_no_replacements_key(tmp_path):
+def test_acronyms_also_fix_casing(tmp_path):
     dictfile = tmp_path / "dictionary.yml"
     dictfile.write_text(yaml.dump({"acronyms": ["API"]}))
-    assert load_dictionary_replacements(dictfile) == {}
+    assert load_dictionary_replacements(dictfile) == {"api": "API"}
 
 
 # ── load_snippets ──────────────────────────────────────────────

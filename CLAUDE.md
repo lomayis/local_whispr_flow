@@ -102,7 +102,7 @@ pre-commit run --all-files
 
 ## Environment
 
-- **OS**: Pop!_OS 24.04, i3wm, X11
-- **GPU**: RTX 4090 (CUDA for faster-whisper)
-- **CPU**: Ryzen 9 7950X, 64GB RAM
-- **Dependencies**: `xdotool` (installed), `xclip` (optional), Ollama server running locally
+The app supports Linux with Niri on Wayland or X11. Whisper runs on CPU or CUDA.
+The optional Cohere engine requires a compatible NVIDIA GPU. See [README.md](README.md)
+for desktop dependencies and local model setup. Keep machine settings and dictated text
+out of version control.

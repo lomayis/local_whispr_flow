@@ -37,7 +37,7 @@ def test_xdotool_type_simple(mock_run):
 
     mock_run.assert_called_once_with(
         ["xdotool", "type", "--clearmodifiers", "--delay", "12", "--", "hello"],
-        check=False,
+        check=True,
         timeout=30,
     )
 
@@ -51,19 +51,19 @@ def test_xdotool_type_with_newlines(mock_run):
     # First line typed
     assert mock_run.call_args_list[0] == call(
         ["xdotool", "type", "--clearmodifiers", "--delay", "10", "--", "line one"],
-        check=False,
+        check=True,
         timeout=30,
     )
     # Return key sent
     assert mock_run.call_args_list[1] == call(
         ["xdotool", "key", "--clearmodifiers", "Return"],
-        check=False,
+        check=True,
         timeout=5,
     )
     # Second line typed
     assert mock_run.call_args_list[2] == call(
         ["xdotool", "type", "--clearmodifiers", "--delay", "10", "--", "line two"],
-        check=False,
+        check=True,
         timeout=30,
     )
 
@@ -77,7 +77,7 @@ def test_xdotool_press_enter(mock_run):
     assert mock_run.call_count == 2
     assert mock_run.call_args_list[1] == call(
         ["xdotool", "key", "--clearmodifiers", "Return"],
-        check=False,
+        check=True,
         timeout=5,
     )
 
@@ -89,7 +89,7 @@ def test_xdotool_unicode(mock_run):
 
     mock_run.assert_called_once_with(
         ["xdotool", "type", "--clearmodifiers", "--delay", "12", "--", "héllo wörld"],
-        check=False,
+        check=True,
         timeout=30,
     )
 
@@ -101,8 +101,59 @@ def test_xdotool_quotes(mock_run):
 
     mock_run.assert_called_once_with(
         ["xdotool", "type", "--clearmodifiers", "--delay", "12", "--", 'He said "hello"'],
-        check=False,
+        check=True,
         timeout=30,
+    )
+
+
+# ── ydotool typing ────────────────────────────────────────────
+
+
+@patch("whispr_flow.output.writer.subprocess.run")
+def test_ydotool_type_simple(mock_run):
+    writer = OutputWriter(method="ydotool", typing_delay_ms=12)
+    writer.type_text("hello")
+
+    mock_run.assert_called_once_with(
+        ["ydotool", "type", "--escape", "0", "--key-delay", "12", "--", "hello"],
+        check=True,
+        timeout=30,
+    )
+
+
+@patch("whispr_flow.output.writer.subprocess.run")
+def test_ydotool_type_with_newlines(mock_run):
+    writer = OutputWriter(method="ydotool", typing_delay_ms=10)
+    writer.type_text("line one\nline two")
+
+    assert mock_run.call_count == 3  # type, Enter, type
+    assert mock_run.call_args_list[0] == call(
+        ["ydotool", "type", "--escape", "0", "--key-delay", "10", "--", "line one"],
+        check=True,
+        timeout=30,
+    )
+    assert mock_run.call_args_list[1] == call(
+        ["ydotool", "key", "28:1", "28:0"],
+        check=True,
+        timeout=5,
+    )
+    assert mock_run.call_args_list[2] == call(
+        ["ydotool", "type", "--escape", "0", "--key-delay", "10", "--", "line two"],
+        check=True,
+        timeout=30,
+    )
+
+
+@patch("whispr_flow.output.writer.subprocess.run")
+def test_ydotool_press_enter(mock_run):
+    writer = OutputWriter(method="ydotool")
+    writer.type_text("done", press_enter=True)
+
+    assert mock_run.call_count == 2
+    assert mock_run.call_args_list[1] == call(
+        ["ydotool", "key", "28:1", "28:0"],
+        check=True,
+        timeout=5,
     )
 
 
@@ -130,20 +181,20 @@ def test_xclip_paste(mock_run, mock_sleep):
     assert calls[1] == call(
         ["xclip", "-selection", "clipboard"],
         input=b"new text",
-        check=False,
+        check=True,
         timeout=5,
     )
     # 3. Ctrl+V
     assert calls[2] == call(
         ["xdotool", "key", "--clearmodifiers", "ctrl+v"],
-        check=False,
+        check=True,
         timeout=5,
     )
     # 4. Restore old clipboard
     assert calls[3] == call(
         ["xclip", "-selection", "clipboard"],
         input=b"old clipboard",
-        check=False,
+        check=True,
         timeout=5,
     )
 
@@ -176,7 +227,7 @@ def test_paste_last_with_content(mock_run):
     # Should re-type "first output"
     mock_run.assert_called_once_with(
         ["xdotool", "type", "--clearmodifiers", "--delay", "12", "--", "first output"],
-        check=False,
+        check=True,
         timeout=30,
     )
 
