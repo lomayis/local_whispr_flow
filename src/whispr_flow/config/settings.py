@@ -34,6 +34,7 @@ class Settings:
     hotkey_command_mode: str = "<ctrl>+<alt>+c"
     hotkey_assistant: str = "<ctrl>+<alt>+a"
     hotkey_paste_last: str = "<ctrl>+<alt>+v"
+    hotkey_fix_last: str = "<ctrl>+<alt>+f"
     hotkey_hold_to_talk: str = "alt_r"
 
     # Output
@@ -41,6 +42,33 @@ class Settings:
     live_preview: bool = True
     output_method: str = "auto"
     output_typing_delay: int = 12
+
+    # Local personalization
+    field_context: bool = True
+    auto_learn: bool = True
+    project_vocabulary: bool = True
+    project_roots: tuple[Path, ...] = field(
+        default_factory=lambda: (Path.home() / "Projects", Path.home() / "Code")
+    )
+    project_dir: Path | None = None
+    learned_path: Path = field(
+        default_factory=lambda: Path("~/.config/whispr-flow/learned.yml").expanduser()
+    )
+    # Layout and question marks
+    auto_format: bool = True
+    format_terminals: bool = False
+    question_tone: bool = True
+    tone_path: Path = field(
+        default_factory=lambda: Path("~/.config/whispr-flow/tone.yml").expanduser()
+    )
+    tone_recordings_path: Path = field(
+        default_factory=lambda: Path("~/.local/share/whispr-flow/tone").expanduser()
+    )
+    # Recordings reach the disk only when this is on and the user fixes a dictation.
+    save_corrections: bool = False
+    corrections_path: Path = field(
+        default_factory=lambda: Path("~/.local/share/whispr-flow/corrections").expanduser()
+    )
 
     # Paths
     dictionary_path: Path = field(
@@ -79,11 +107,34 @@ def load_settings() -> Settings:
         hotkey_command_mode=_env("HOTKEY_COMMAND_MODE", "<ctrl>+<alt>+c"),
         hotkey_assistant=_env("HOTKEY_ASSISTANT", "<ctrl>+<alt>+a"),
         hotkey_paste_last=_env("HOTKEY_PASTE_LAST", "<ctrl>+<alt>+v"),
+        hotkey_fix_last=_env("HOTKEY_FIX_LAST", "<ctrl>+<alt>+f"),
         hotkey_hold_to_talk=_env("HOTKEY_HOLD_TO_TALK", "alt_r"),
         show_indicator=_env("WHISPR_INDICATOR", "1").lower() not in {"0", "false", "off"},
         live_preview=_env("WHISPR_LIVE_PREVIEW", "1").lower() not in {"0", "false", "off"},
         output_method=_env("OUTPUT_METHOD", "auto"),
         output_typing_delay=int(_env("OUTPUT_TYPING_DELAY", "12")),
+        field_context=_env("WHISPR_FIELD_CONTEXT", "1").lower() not in {"0", "off", "false"},
+        auto_learn=_env("WHISPR_AUTO_LEARN", "1").lower() not in {"0", "off", "false"},
+        project_vocabulary=_env("WHISPR_PROJECT_VOCABULARY", "1").lower()
+        not in {"0", "off", "false"},
+        project_roots=tuple(
+            Path(d).expanduser()
+            for d in _env("WHISPR_PROJECT_ROOTS", "~/Projects:~/Code").split(os.pathsep)
+            if d
+        ),
+        project_dir=Path(os.environ["WHISPR_PROJECT_DIR"]).expanduser()
+        if os.getenv("WHISPR_PROJECT_DIR")
+        else None,
+        learned_path=Path(
+            _env("WHISPR_LEARNED_PATH", "~/.config/whispr-flow/learned.yml")
+        ).expanduser(),
+        auto_format=_env("WHISPR_AUTO_FORMAT", "1").lower() not in {"0", "off", "false"},
+        format_terminals=_env("WHISPR_AUTO_FORMAT_TERMINALS", "0").lower() in {"1", "on", "true"},
+        question_tone=_env("WHISPR_QUESTION_TONE", "1").lower() not in {"0", "off", "false"},
+        save_corrections=_env("WHISPR_SAVE_CORRECTIONS", "0").lower() in {"1", "on", "true"},
+        corrections_path=Path(
+            _env("WHISPR_CORRECTIONS_PATH", "~/.local/share/whispr-flow/corrections")
+        ).expanduser(),
         dictionary_path=Path(
             _env("DICTIONARY_PATH", "~/.config/whispr-flow/dictionary.yml")
         ).expanduser(),

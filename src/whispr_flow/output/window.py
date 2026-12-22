@@ -5,6 +5,26 @@ import os
 import subprocess
 from dataclasses import dataclass
 
+TERMINALS = {
+    "alacritty",
+    "kitty",
+    "foot",
+    "footclient",
+    "wezterm",
+    "ghostty",
+    "konsole",
+    "gnome-terminal",
+    "org.gnome.console",
+    "org.gnome.ptyxis",
+    "com.mitchellh.ghostty",
+    "org.wezfurlong.wezterm",
+}
+
+
+def is_terminal(name: str) -> bool:
+    """Accept an app ID, or a window name that starts with one."""
+    return name.partition(" ")[0].lower() in TERMINALS
+
 
 def is_wayland() -> bool:
     return bool(os.getenv("WAYLAND_DISPLAY")) or os.getenv("XDG_SESSION_TYPE") == "wayland"
@@ -23,6 +43,7 @@ class Window:
     id: str = ""
     name: str = "unknown"
     app_id: str = ""
+    pid: int | None = None
 
 
 def focused_window() -> Window:
@@ -35,11 +56,13 @@ def focused_window() -> Window:
             return Window()
         app = data.get("app_id") or ""
         title = data.get("title") or ""
-        return Window(str(data["id"]), f"{app} {title}".strip() or "unknown", app)
+        return Window(str(data["id"]), f"{app} {title}".strip() or "unknown", app, data.get("pid"))
     if is_wayland():
         return Window()
     window_id = _read("xdotool", "getactivewindow").strip()
-    return Window(window_id, _read("xdotool", "getwindowname", window_id).strip() or "unknown")
+    name = _read("xdotool", "getwindowname", window_id).strip() or "unknown"
+    pid = _read("xdotool", "getwindowpid", window_id).strip()
+    return Window(window_id, name, pid=int(pid) if pid.isdigit() else None)
 
 
 def get_active_window_name() -> str:

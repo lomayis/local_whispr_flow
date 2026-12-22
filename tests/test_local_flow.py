@@ -474,3 +474,109 @@ def test_assistant_cancel_discards_reply(session):
         session.handle("cancel")
         session.tick()
         session.writer.type_text.assert_not_called()
+
+
+@pytest.fixture
+def personalized(session, tmp_path):
+    from whispr_flow.config.settings import Settings
+    from whispr_flow.personalization.service import Personalization
+
+    settings = Settings(
+        dictionary_path=tmp_path / "manual.yml",
+        learned_path=tmp_path / "learned.yml",
+        snippets_path=tmp_path / "snippets.yml",
+        project_vocabulary=False,
+    )
+    session.personalization = Personalization(settings)
+    return session
+
+
+def _record(session, text, mode="toggle"):
+    session.models.result()[0].transcribe.return_value = TranscriptionResult(text, "en")
+    session.handle(mode)
+    session.handle("stop")
+    session.pending.result(timeout=2)
+
+
+def test_teaching_needs_assistant_and_successful_delivery(personalized):
+    session = personalized
+    service = session.personalization
+    phrase = "Remember spelling super base as Supabase."
+    _record(session, phrase)
+    session.tick()
+    assert not service.learned.words()
+    session.writer.reset_mock()
+    _record(session, phrase, "assistant")
+    session.handle("cancel")
+    session.tick()
+    assert not service.learned.words()
+    _record(session, phrase, "assistant")
+    session.tick()
+    session.writer.type_text.assert_not_called()
+    assert service.learned.words() == {"super base": "Supabase"}
+    _record(session, "Try super base.")
+    session.tick()
+    assert session.writer.type_text.call_args.args[0] == "Try Supabase."
+    service.settings.dictionary_path.write_text("replacements:\n  super base: SuperBase\n")
+    _record(session, "Try super base.")
+    session.tick()
+    assert session.writer.type_text.call_args.args[0] == "Try SuperBase."
+
+
+def test_selected_spelling_does_not_replace_selection(personalized):
+    with patch("whispr_flow.session.get_selected_text", return_value="TextProcessor"):
+        _record(personalized, "Remember this spelling for text processor.", "assistant")
+        personalized.tick()
+    assert personalized.personalization.learned.words() == {"text processor": "TextProcessor"}
+    personalized.writer.type_text.assert_not_called()
+
+
+@pytest.mark.parametrize("phrase", ["Insert clipboard.", "Just a thought."])
+def test_changed_field_stops_paste_before_expansion(personalized, phrase):
+    session = personalized
+    reader = MagicMock()
+    reader.snapshot = {"before": "Before", "after": "", "start": 6, "end": 6}
+    reader.unchanged.return_value = False
+    with (
+        patch("whispr_flow.personalization.snippets.clipboard") as clip,
+        patch("whispr_flow.session.focused_window", return_value=Window("1", "Editor", pid=7)),
+        patch("whispr_flow.personalization.service.Field", return_value=reader),
+    ):
+        _record(session, phrase)
+        session.target.capture.reader.result(timeout=2)
+        session.tick()
+        clip.assert_not_called()
+    session.writer.type_text.assert_not_called()
+    if phrase.startswith("Insert"):
+        session.writer.remember.assert_not_called()
+    else:
+        session.writer.remember.assert_called_once_with(phrase)
+    assert session.personalization.active is None
+
+
+def test_clipboard_snippet_read_only_on_delivery(personalized):
+    with patch(
+        "whispr_flow.personalization.snippets.clipboard", return_value="Hi. Press enter."
+    ) as clip:
+        _record(personalized, "Insert clipboard.")
+        personalized.handle("cancel")
+        personalized.tick()
+        clip.assert_not_called()
+        _record(personalized, "Insert clipboard.")
+        clip.assert_not_called()
+        personalized.tick()
+        clip.assert_called_once()
+    personalized.writer.type_text.assert_called_once_with(
+        "Hi. Press enter.", press_enter=False, target=Window("1", "Editor")
+    )
+
+
+def test_unset_snippet_skips_paste(personalized):
+    personalized.personalization.settings.snippets_path.write_text(
+        'snippets:\n  my email: "{{email}}"\n'
+    )
+    _record(personalized, "My email.")
+    personalized.tick()
+    personalized.writer.type_text.assert_not_called()
+    assert "unavailable" in personalized.notify.call_args.args[0]
+    assert personalized.personalization.active is None

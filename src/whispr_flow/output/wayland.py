@@ -4,22 +4,7 @@ import subprocess
 import time
 
 from whispr_flow.output.keyboard import shortcut
-from whispr_flow.output.window import focused_window
-
-_TERMINALS = {
-    "alacritty",
-    "kitty",
-    "foot",
-    "footclient",
-    "wezterm",
-    "ghostty",
-    "konsole",
-    "gnome-terminal",
-    "org.gnome.console",
-    "org.gnome.ptyxis",
-    "com.mitchellh.ghostty",
-    "org.wezfurlong.wezterm",
-}
+from whispr_flow.output.window import focused_window, is_terminal
 
 
 def _read(*args: str) -> bytes | None:
@@ -57,7 +42,7 @@ def paste(text: str, app_id: str, window_id: str = "") -> None:
             raise RuntimeError("Clipboard changed before pasting")
         if window_id and focused_window().id != window_id:
             raise FocusChangedError
-        shortcut("terminal" if app_id.lower() in _TERMINALS else "paste")
+        shortcut("terminal" if is_terminal(app_id) else "paste")
         time.sleep(0.15)
     finally:
         # Never replace something the user copied during processing.
