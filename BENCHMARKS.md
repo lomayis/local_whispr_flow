@@ -54,6 +54,30 @@ The editor test ran 26 project examples, 10 grammar examples and 10 challenges c
 
 For eight short questions and four selection edits, both Qwen models matched 11 of 12 references. Both gave the correct time with an extra “am”. Gemma matched 9 of 12 and made two calculation or counting errors. All three matched the four edits. Median times were 64 ms for Qwen 4B, 158 ms for Qwen 9B and 56 ms for Gemma. Longer drafts can take considerably longer. The assistant can generate text and rewrite selections. It cannot browse, send messages or launch applications.
 
+### Restoring misheard names
+
+This test gives Gemma 4 E4B 16 lowercase sentences with a misheard name and 14 that use similar ordinary words, such as “there is not a cloud in the sky”. The app offers only the names that sound like something in the sentence. In an earlier version, sending 150 names every time lowered the exact matches in the 46-example editor test from 34 to 31. With selection and 300 names, it matched 35.
+
+| Gemma 4 E4B | Names restored | Ordinary sentences changed | Median |
+|---|---:|---:|---:|
+| Without names | 2 of 16 | 0 of 14 | 100 ms |
+| With names | 14 of 16 | 0 of 14 | 108 ms |
+
+These are typed sentences, so they measure cleanup and not speech recognition. Run it with `scripts/benchmark_models.py --names gemma4:e4b-it-q4_K_M`.
+
+### Automatic layout and question tone
+
+For paragraphs, 14 dictations without punctuation were cleaned and split. Seven cover one subject and seven change subject. The breaks matched exactly in 11, with one subject change missed and two extra breaks. No words changed in any of them, and the step added a median of 61 ms. Shorter dictations skip it. Run it with `scripts/benchmark_models.py --layout gemma4:e4b-it-q4_K_M`.
+
+For questions, the tone was tuned on ten sentences from one eSpeak NG voice and tested on eight new sentences in two other voices. Each was spoken once as a statement and once as a question with the same words.
+
+| Method | Questions marked | Statements marked by mistake |
+|---|---:|---:|
+| Full Cohere alone | 5 of 16 | 0 of 16 |
+| With question tone | 14 of 16 | 0 of 16 |
+
+Real speech is harder. On 176 LibriSpeech and AMI excerpts that weren't transcribed as questions, it added 13 question marks. Many of these clips stop mid-sentence, where a voice often rises because there is more to come. A person who ends statements on a rise will see the same mistake, so `--tune-questions` turns the feature off if it can't tell the two apart.
+
 ## Reproduce locally
 
 From the project root, follow the README for Whisper Turbo, the local Ollama server and the [full](https://huggingface.co/CohereLabs/cohere-transcribe-2.0) or [Nano](https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano) speech bundles. Both used [fast-gpu-asr](https://pypi.org/project/fast-gpu-asr/) 0.3.0 with TensorRT 11.5, BF16 and optimization level 3. An initial FP8 build failed and was excluded. Keep the app idle during comparisons. The setup commands need network access, FFmpeg, eSpeak NG, curl and uv.

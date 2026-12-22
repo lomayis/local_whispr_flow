@@ -87,6 +87,8 @@ def _models(settings: Settings, *, warm: bool = False) -> "tuple[Transcriber, Te
         replacements=load_dictionary_replacements(settings.dictionary_path),
         snippets=load_snippets(settings.snippets_path),
         skip_llm_threshold=settings.skip_llm_threshold,
+        auto_format=settings.auto_format,
+        format_terminals=settings.format_terminals,
     )
     if warm:
         threading.Thread(target=processor.warmup, daemon=True).start()
@@ -170,6 +172,24 @@ def _doctor(settings: Settings) -> int:
     return int(bool(missing))
 
 
+def _tune_questions(settings: Settings) -> int:
+    from whispr_flow.audio.recorder import AudioRecorder
+    from whispr_flow.personalization.tuning import record_sentence, tune
+
+    recorder = AudioRecorder(settings.sample_rate, settings.device_index)
+    try:
+        tuned = tune(
+            settings.tone_recordings_path,
+            settings.tone_path,
+            lambda: record_sentence(recorder, settings.sample_rate),
+            settings.sample_rate,
+        )
+    except (KeyboardInterrupt, EOFError):
+        print("\nStopped. Nothing was saved.")
+        return 1
+    return 0 if tuned else 1
+
+
 def _x11(
     settings: Settings, writer: OutputWriter, actions: queue.SimpleQueue[str]
 ) -> "tuple[HotkeyManager, TrayIcon]":
@@ -186,6 +206,8 @@ def _x11(
     if settings.assistant_model and settings.hotkey_assistant:
         hotkeys.register(settings.hotkey_assistant, lambda: actions.put("assistant"))
     hotkeys.register(settings.hotkey_paste_last, lambda: actions.put("paste"))
+    if settings.hotkey_fix_last:
+        hotkeys.register(settings.hotkey_fix_last, lambda: actions.put("fix"))
     if settings.hotkey_hold_to_talk:
         hotkeys.register_hold(
             settings.hotkey_hold_to_talk,
@@ -205,6 +227,7 @@ def _x11(
 
 def _serve(settings: Settings, server: socket.socket, initial: str | None, status: Status) -> None:
     from whispr_flow.audio.recorder import AudioRecorder
+    from whispr_flow.personalization.service import Personalization
     from whispr_flow.session import Session
 
     def load_models() -> "tuple[Transcriber, TextProcessor]":
@@ -219,7 +242,14 @@ def _serve(settings: Settings, server: socket.socket, initial: str | None, statu
         settings.silence_threshold,
         settings.silence_duration,
     )
-    session = Session(recorder, load_models, writer, settings.sample_rate, status)
+    session = Session(
+        recorder,
+        load_models,
+        writer,
+        settings.sample_rate,
+        status,
+        personalization=Personalization(settings),
+    )
     actions: queue.SimpleQueue[str] = queue.SimpleQueue()
     if initial:
         actions.put(initial)
@@ -280,6 +310,18 @@ def main() -> None:
     group.add_argument(
         "--transcribe", type=Path, metavar="FILE", help="print a file transcript without typing"
     )
+    group.add_argument(
+        "--learn",
+        nargs=2,
+        metavar=("SPOKEN", "WRITTEN"),
+        help="remember a local word or short phrase",
+    )
+    group.add_argument(
+        "--tune-questions",
+        action="store_true",
+        help="record short sentences to fit the question tone to your voice",
+    )
+    group.add_argument("--forget", metavar="SPOKEN", help="remove a saved local spelling")
     args = parser.parse_args()
     status = Status()
     try:
@@ -302,6 +344,22 @@ def main() -> None:
             if args.action not in {"right-alt", "assistant-hold"}:
                 status("Starting Whispr Flow")
         settings = load_settings()
+        if args.learn or args.forget:
+            import yaml
+
+            from whispr_flow.personalization.learning import LearnedWords
+
+            learned = LearnedWords(settings.learned_path)
+            try:
+                changed = (
+                    learned.save(*args.learn) if args.learn else learned.save(args.forget, None)
+                )
+            except yaml.YAMLError as exc:
+                raise ValueError("Invalid learned vocabulary file") from exc
+            print("Local dictionary updated" if changed else "No matching learned entry")
+            return
+        if args.tune_questions:
+            raise SystemExit(_tune_questions(settings))
         if args.doctor:
             raise SystemExit(_doctor(settings))
         if args.transcribe:
@@ -309,9 +367,23 @@ def main() -> None:
 
             transcriber, processor = _models(settings)
             with contextlib.closing(transcriber), args.transcribe.open("rb") as audio:
-                result = transcriber.transcribe(decode_audio(audio))
+                samples = decode_audio(audio)
+                result = transcriber.transcribe(samples)
             if result:
-                print(processor.process(result.text, language=result.language, window_name="").text)
+                from dataclasses import replace
+
+                from whispr_flow.personalization.service import question_mark, vocabulary
+
+                context = vocabulary(settings)
+                output = processor.process(
+                    result.text, language=result.language, window_name="", context=context
+                )
+                if any("clipboard" in value.lower() for value in output.slots.values()):
+                    raise ValueError("Clipboard snippets require interactive dictation")
+                if result.language == "en" and not (output.literal or output.press_enter):
+                    text = question_mark(settings, output.text, result.text, samples, 16000)
+                    output = replace(output, text=text)
+                print(output.expanded(context.variables))
             return
         with control.listen() as server:
             _serve(settings, server, args.action, status)

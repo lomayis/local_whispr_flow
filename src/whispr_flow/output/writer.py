@@ -59,8 +59,6 @@ class OutputWriter:
             return
 
         with self._lock:
-            if text:
-                self._last_output = text
             if not text:
                 self._send_key("Return")
                 return
@@ -74,6 +72,7 @@ class OutputWriter:
             else:
                 self._type_via_xdotool(text)
 
+            self._last_output = text
             if press_enter and (not target or not target.id or focused_window().id == target.id):
                 self._send_key("Return")
 

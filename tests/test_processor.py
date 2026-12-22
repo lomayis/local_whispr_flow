@@ -52,6 +52,7 @@ def _make_processor(**kwargs) -> TextProcessor:
     proc._replacements = kwargs.get("replacements", {})
     proc._snippets = kwargs.get("snippets", {})
     proc._skip_llm_threshold = kwargs.get("skip_llm_threshold", 4)
+    proc._auto_format = proc._format_terminals = False
     proc._keep_alive = "24h"
     return proc
 

@@ -26,10 +26,11 @@ The caption and waveform let clicks pass through and never take keyboard focus. 
 | Ctrl+Alt+H | Toggle hands-free dictation. Pauses split speech into segments |
 | Ctrl+Alt+C | Select text first. Press once, speak an edit such as “make this shorter”, then press again |
 | Ctrl+Alt+V | Insert the last transcript again |
+| Ctrl+Alt+F | Fix the last dictation and learn corrected names |
 
 **Dictate or ask.** Right Alt by itself types “What is the capital of France?” Hold Ctrl first and then Right Alt to get “Paris” instead. The waveform turns light blue when you ask or edit. To revise a selection, use Ctrl+Alt+C and say “Make this more concise” or “Turn this into a checklist.” The assistant can answer, draft, translate and rewrite text. It has no web or desktop tools and never sends a message. Its output goes into the focused app for review.
 
-Keep the destination focused until the indicator disappears. If you change windows while a dictation is processing, the app keeps the result in memory. Focus the intended field and press **Ctrl+Alt+V**. The window check cannot detect a different field inside the same window. Selection edits require the app to expose its primary selection.
+Keep the destination focused until the indicator disappears. If focus changes during processing, use **Ctrl+Alt+V** to recover an ordinary dictation. Snippets are cancelled if the app detects a focus change. In supported fields, the app also checks the caret and selection inside the window. Other destinations only get the window check. Selection edits require the app to expose its primary selection.
 
 Wayland paste uses `wl-clipboard` and the compositor's virtual keyboard protocol. It sends Ctrl+V in most apps and Ctrl+Shift+V in recognized terminals. The clipboard is temporarily replaced, marked sensitive, and restored if unchanged. Restoration preserves one format, preferring plain text. Rich formatting may be lost and clipboard managers may keep a copy. Apps with custom shortcuts, password fields, and apps that block paste may require different handling.
 
@@ -96,11 +97,34 @@ Run `./run.sh --doctor` to check the chosen engine. Use `./run.sh quit` when idl
 * The local editor corrects grammar, obvious misheard words, false starts and mid-sentence changes. For example, “Can you send that to John? No, actually, make that Sarah” becomes “Can you send that to Sarah?” Corrections apply to the current recording. To change text that's already been inserted, use the selection shortcut.
 * By default, cleanup runs on phrases of two or more words, including list entries and text with spoken punctuation. Single words and exact snippets stay literal. Set `WHISPR_SKIP_LLM_THRESHOLD=0` to include individual words.
 * Text cleanup uses loopback Ollama. The app rejects remote URLs and cloud model tags. It checks for installed model weights before submitting text. If a correction fails, it warns you, inserts the basic formatting and tries again on the next recording. Set `OLLAMA_MODEL=` to disable automatic model cleanup. Explicit edits can still use `OLLAMA_ASSISTANT_MODEL`.
-* Audio and transcript history are not saved by the app. The most recent result stays in memory until replaced or the process exits. Desktop status messages omit transcripts. The destination app and clipboard manager have their own storage policies.
+* The app keeps no audio or transcript history. The most recent result stays in memory until replaced or the process exits. There are two optional exceptions: the sentences you record with `--tune-questions`, and, with `WHISPR_SAVE_CORRECTIONS=1`, each dictation you fix with Ctrl+Alt+F. Both stay on this computer. Desktop status messages omit transcripts. The destination app and clipboard manager have their own storage policies.
 * In English, try “new line”, “new paragraph”, “comma”, “question mark”, repeated “bullet point” cues, or “number one … number two …”. Saying **press enter** at the end of a dictation sends the Enter key and can submit a message or terminal command.
+* Longer dictations get a new paragraph where the subject changes, and items you count off (“first … second … third …”) become a numbered list. The paragraph step only picks sentence numbers, so it can't change your words. Layout you speak yourself takes priority. Terminals are left out by default, because some terminal apps hide a multi-line paste. Claude Code, for example, shows “[Pasted text #1 +4 lines]”. Set `WHISPR_AUTO_FORMAT_TERMINALS=1` to include them, or `WHISPR_AUTO_FORMAT=0` to turn automatic layout off.
+* A dictation that ends as a statement gets a question mark if your voice clearly rises and the wording could be a question, as in “You're coming tomorrow?” This checks only the last sentence, in English. It ignores instructions, thanks, sentences about yourself and long sentences. To fit it to your voice, run `./run.sh --tune-questions` and read ten short sentences twice. Those recordings stay in `~/.local/share/whispr-flow/tone`. Saying “question mark” or “period” always wins. Set `WHISPR_QUESTION_TONE=0` to turn it off.
 * The model can make mistakes, especially with names, numbers and ambiguous corrections. Set `WHISPR_LANGUAGE=en` for English-only use if short clips are misidentified. See [.env.example](.env.example) for microphone and model settings.
 
-Put optional vocabulary in `~/.config/whispr-flow/dictionary.yml`. Replacements match whole terms, longest first.
+## Personalize dictation
+
+**Teach a spelling.** Select the correctly written name, hold **Ctrl + Right Alt** and say “Remember this spelling for super base.” Release to save it without replacing the selection. You can also say “Remember spelling super base as Supabase” if speech recognition can distinguish the two forms. Regular Right Alt dictation never executes a teaching command.
+
+**Fix the last dictation.** Press **Ctrl+Alt+F** in any app, including terminals. Correct the text in the window, then press Ctrl+Enter to save or Esc to cancel. The app can't change text that's already in your document, so use Ctrl+Alt+V to insert the corrected version. Dictations that used a snippet or went to a password manager are never kept for fixing.
+
+Names you correct are learned right away. If you change “cloud” to “Claude”, the cleanup model learns that Claude can be misheard as “cloud” and uses the sentence to choose, so “cloud storage” stays as it is. It skips grammar fixes, rewrites and names that don't sound like the original word. It also skips a single new word at the start of a sentence, because the capital letter there doesn't show that it's a name. Use `--learn` for those.
+
+To build a set of examples of your own voice, set `WHISPR_SAVE_CORRECTIONS=1` in `.env` and restart. Each fix then saves the recording, what was heard, what was inserted and your correction in `~/.local/share/whispr-flow/corrections`. Only your user account can read the files. It never saves the window title, or any dictation you didn't fix. Fixing the same dictation again replaces its example. Delete files from that folder whenever you like. `WHISPR_CORRECTIONS_PATH` changes the location.
+
+**Learn from edits.** In a supported text field, correct a spelling within 30 seconds after dictating. Leave the edit in place for about two seconds. Make the same correction on a second dictation in the same session to save it. The first example stays in memory. The app checks only the inserted range, stopping when you switch fields or windows, start another dictation or change unrelated text. It skips snippets, selection replacements, assistant output, hands-free mode and dictations that send Enter. It ignores numbers and broad rewrites, and can miss ambiguous edits.
+
+The learned file at `~/.config/whispr-flow/learned.yml` contains short spelling pairs and corrected names. Entries under `replacements` always apply. Entries under `names` are hints for the cleanup model. `--forget` accepts a spelling, a name or one way it was misheard. It is created with owner-only permissions. Manage individual spellings from the checkout with these commands.
+
+```bash
+./run.sh --learn "super base" "Supabase"
+./run.sh --forget "super base"
+```
+
+**Set manual preferences.** Use `~/.config/whispr-flow/dictionary.yml` for exact spellings. Longer matches win. For the same phrase your manual entries override learned and project vocabulary. Changes to dictionary, learned and snippet files apply on the next recording. Restart to refresh Whisper's startup recognition hints.
+
+The local cleanup model also sees names from your dictionary and learned files, but only those that sound like something in the current dictation. The OpenWhispr Text Edit models use a fixed prompt and don't get these hints.
 
 ```yaml
 replacements:
@@ -111,13 +135,29 @@ acronyms:
   - CUDA
 ```
 
-Put shortcuts in `~/.config/whispr-flow/snippets.yml`. Say “signature” or “insert signature” on its own to expand the entire snippet.
+**Project vocabulary.** When a developer window's title or working directory identifies a Git repository under `~/Projects` or `~/Code`, the app builds a local list of filenames, symbols and dependencies. For example, “get user by ID” can become `getUserById`, and “auth service dot T S” can become `authService.ts`. Ambiguous spellings are skipped. Indexing runs in the background, so the first short dictation may finish before it is ready. The latest index stays in memory for reuse and refreshes after a minute of use.
+
+The scan checks up to 2,500 tracked paths, reads up to 3 MB of recognized source and manifest files, and skips hidden paths, symlinks and common generated directories. It never runs project code. Set `WHISPR_PROJECT_ROOTS` to a colon-separated list of project folders, or `WHISPR_PROJECT_DIR` to use one repository across apps.
+
+**Cursor context.** In ordinary dictation the app uses the window title and, when available, up to 256 characters before and 128 after the insertion point. This helps with nearby name spellings, spaces, sentence casing and duplicate punctuation. The surrounding text stays in memory and is excluded from model prompts. Field checks and learning use Linux accessibility via system Python, PyGObject and AT-SPI 2. Terminals and recognized password fields are excluded from field reading. Apps that hide the focused field still support manual vocabulary, snippets and normal paste.
+
+To disable individual features, set `WHISPR_AUTO_LEARN=0`, `WHISPR_FIELD_CONTEXT=0` or `WHISPR_PROJECT_VOCABULARY=0` in `.env` and restart. Turn off both field context and automatic learning to disable accessibility reads entirely. Disabling learning keeps previously saved spellings.
+
+**Voice snippets.** Try “insert today's date”, “insert tomorrow's date”, “insert current time”, “insert current year” or “insert clipboard”. Standalone phrases like “today's date” also work. Inside a sentence, include “insert”, as in “The deadline is insert tomorrow's date.” Clipboard expansion always requires the explicit built-in phrase or a configured template that requests it.
+
+Define your own in `~/.config/whispr-flow/snippets.yml`.
 
 ```yaml
+variables:
+  first_name: Sam
+  email: sam@example.com
 snippets:
-  signature: "Best regards,\nYour Name"
-  my email: user@example.com
+  signature: "Best regards,\n{{first_name}}"
+  my email: "{{email}}"
+  daily update: "Update for {{date}}\n\nCompleted\n- \n\nNext\n- "
 ```
+
+Templates support `{{date}}`, `{{iso_date}}`, `{{tomorrow}}`, `{{weekday}}`, `{{year}}`, `{{time}}`, `{{clipboard}}` and locally defined variables. Only placeholders go through cleanup. Values expand once at delivery. A missing or empty value cancels insertion. Clipboard templates require interactive dictation. Expanded text can appear in paste-last memory, your clipboard manager and the destination app.
 
 ## Diagnostics and controls
 
@@ -125,12 +165,13 @@ snippets:
 ./run.sh --doctor                 # Check devices, output and a sample grammar correction without recording
 ./run.sh --transcribe sample.wav  # Print cleaned text without pasting
 venv/bin/python -m sounddevice    # List microphone indices for AUDIO_DEVICE_INDEX
+./run.sh --tune-questions         # Fit the question tone to your voice
 ./run.sh status
 ./run.sh cancel
-./run.sh quit                     # Restart after editing settings or vocabulary
+./run.sh quit                     # Restart after changing .env
 ```
 
-The other session commands are `toggle`, `hands-free`, `command`, `assistant`, `paste`, `hold`, `release` and `stop`. Commands use a private per-user Unix socket. Launch `./run.sh` in a terminal to see state changes.
+The other session commands are `toggle`, `hands-free`, `command`, `assistant`, `paste`, `fix`, `hold`, `release` and `stop`. Commands use a private per-user Unix socket. Launch `./run.sh` in a terminal to see state changes.
 
 ## Development
 

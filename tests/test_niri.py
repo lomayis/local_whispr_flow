@@ -51,6 +51,13 @@ def test_niri_install_and_upgrade(monkeypatch):
             line for line in updated.splitlines(keepends=True) if "Ctrl+Mode_switch" not in line
         )
         assert configure(old, launcher) == updated
+        assert updated.count('"/a directory/run.sh" "fix"') == 1
+        before_fix = "".join(
+            line for line in updated.splitlines(keepends=True) if "Ctrl+Alt+F" not in line
+        )
+        assert configure(before_fix, launcher).count('"fix"') == 1
+        taken = before_fix.replace(existing, '    Ctrl+Alt+F { spawn "files"; }\n' + existing)
+        assert configure(taken, launcher) == taken
         assert "Mode_switch repeat=false" in updated
         assert existing in updated
         assert configure(updated, launcher) == updated

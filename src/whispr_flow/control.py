@@ -20,6 +20,7 @@ ACTIONS = (
     "stop",
     "cancel",
     "paste",
+    "fix",
     "status",
     "quit",
 )

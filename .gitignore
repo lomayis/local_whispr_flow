@@ -25,6 +25,8 @@ build/
 /results*.csv
 /dictionary.yml
 /snippets.yml
+/learned.yml
+/.vocabulary.lock
 *.flac
 *.m4a
 *.ogg

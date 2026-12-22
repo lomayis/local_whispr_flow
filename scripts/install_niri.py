@@ -30,15 +30,18 @@ def configure(original: str, launcher: Path) -> str:
         '    Ctrl+Mode_switch repeat=false hotkey-overlay-title="Ask (Ctrl + Right Alt)" '
         f'{{ spawn {path} "assistant-hold"; }}'
     )
+    fix = (
+        '    Ctrl+Alt+F repeat=false hotkey-overlay-title="Fix last dictation" '
+        f'{{ spawn {path} "fix"; }}'
+    )
+    if fix not in original and re.search(r"(?mi)^\s*Ctrl\+Alt\+F\b", original):
+        fix = ""  # The user already has something on this key.
     if assistant not in original and re.search(r"(?mi)^\s*Ctrl\+Mode_switch\b", original):
         raise ValueError("Ctrl+Mode_switch is already bound in this config.")
     if hold in original:
-        return (
-            original
-            if assistant in original
-            else original.replace(hold, hold + "\n" + assistant, 1)
-        )
-    hold = hold + "\n" + assistant
+        missing = [line for line in (assistant, fix) if line and line not in original]
+        return original.replace(hold, "\n".join([hold, *missing]), 1)
+    hold = "\n".join(line for line in (hold, assistant, fix) if line)
     if re.search(r"(?mi)^\s*Mode_switch\b", original):
         raise ValueError("Mode_switch is already bound in this config.")
     xkb = re.search(r"(?m)^(?P<indent>[ \t]*)xkb\s*\{\s*\}", original)
@@ -80,7 +83,7 @@ def main() -> None:
     except ValueError as exc:
         raise SystemExit(str(exc)) from exc
     if updated == original:
-        print(f"Right Alt is already set up in {config}")
+        print(f"The shortcuts are already set up in {config}")
         return
     current = json.loads(subprocess.check_output(["niri", "msg", "-j", "keyboard-layouts"]))
     upgrading = '"right-alt";' in original and current["names"] == ["English (US)"] * 2

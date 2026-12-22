@@ -75,8 +75,17 @@ def _load_yaml(path: Path) -> dict | None:
         return None
     try:
         data = yaml.safe_load(path.read_text())
-    except (yaml.YAMLError, OSError):
+    except (yaml.YAMLError, OSError, UnicodeError):
         return None
     if not isinstance(data, dict):
         return None
     return data
+
+
+def load_variables(path: Path) -> dict[str, str]:
+    """Only explicit local template variables are available, never environment variables."""
+    data = _load_yaml(path) or {}
+    values = data.get("variables")
+    if not isinstance(values, dict):
+        return {}
+    return {str(k).lower(): str(v) for k, v in values.items() if isinstance(v, (str, int))}
